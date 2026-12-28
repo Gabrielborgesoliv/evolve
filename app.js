@@ -87,6 +87,11 @@ function card(i, manage) {
 }
 // Excluídos somem do período atual e dos próximos; continuam no passado e no histórico.
 const listed = (scope, d) => L.itemsFor(data, scope, d).filter(i => !i.removed || i.period < L.periodOf(scope, today()));
+const days = n => `${n} ${n === 1 ? 'dia' : 'dias'}`;
+function streakCard() {
+  const s = L.streak(data, today());
+  return `<div class="card"><b>Sequência: ${days(s.current)}</b><br><small>Recorde: ${days(s.best)}. Conta os dias com todos os objetivos diários concluídos.</small></div>`;
+}
 const visible = items => data.prefs.hideDone ? items.filter(i => !i.done) : items;
 const bar = s => s.total ? `<p>${s.done} de ${s.total} concluídos · ${s.pct}%</p><progress max="100" value="${s.pct}"></progress>` : `<p>Nenhum objetivo.</p>`;
 
@@ -94,7 +99,7 @@ function home() {
   const t = today(), d = listed('daily', t), w = listed('weekly', t);
   return `<h2>${data.prefs.name ? 'Olá, ' + esc(data.prefs.name) : 'EVOLVE'}</h2><p>${esc(new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }))}</p>
     <div class="row"><button data-a="new" data-v="daily">+ Objetivo diário</button><button data-a="new" data-v="weekly">+ Objetivo semanal</button></div>
-    <h3>Hoje</h3>${bar(L.summary(d))}${visible(d).map(i => card(i, true)).join('')}
+    ${streakCard()}<h3>Hoje</h3>${bar(L.summary(d))}${visible(d).map(i => card(i, true)).join('')}
     <h3>Esta semana</h3>${bar(L.summary(w))}${visible(w).map(i => card(i, true)).join('')}`;
 }
 function list(scope) {
@@ -125,7 +130,7 @@ function progress() {
     const i = L.itemsFor(data, data.goals.find(g => g.id === c.goal_id).scope, c.period).find(i => i.id === c.goal_id);
     return `<li>${new Date(c.done_at).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' })} — ${esc(i?.title)} (${c.n}/${i?.target}, ref. ${br(c.period)})</li>`;
   }).join('');
-  return `<h2>Progresso</h2><h3>Últimos 7 dias</h3>${last7.map(x => line(br(x.d), x.s.pct, x.s.total ? `(${x.s.done} feitos, ${x.s.total - x.s.done} pendentes)` : '')).join('')}
+  return `<h2>Progresso</h2>${streakCard()}<h3>Últimos 7 dias</h3>${last7.map(x => line(br(x.d), x.s.pct, (x.s.total ? `(${x.s.done} feitos, ${x.s.total - x.s.done} pendentes)` : '') + ` <button data-a="open" data-v="${x.d}">Ver dia</button>`)).join('')}
     <h3>Semanas</h3>${weeks.map(x => line('Semana de ' + br(x.d), x.s.pct, x.s.total ? `(${x.s.done}/${x.s.total})` : '')).join('')}
     <h3>Meses (média diária)</h3>${L.monthly(data, t).map(m => line(m.month.split('-').reverse().join('/'), m.pct)).join('')}
     <h3>Últimas atividades</h3><ul>${hist || '<li>Nada ainda.</li>'}</ul>`;
@@ -172,6 +177,7 @@ const actions = {
   nav: v => { if (v !== page || form) history.pushState({ page: v }, ''); page = v; form = null; date = today(); error = notice = ''; },
   move: v => date = L.addDays(date, Number(v) * (page === 'weekly' ? 7 : 1)),
   today: () => date = today(),
+  open: d => { history.pushState({ page: 'daily' }, ''); page = 'daily'; date = d; scrollTo(0, 0); },
   new: scope => { const base = page === scope && L.periodOf(scope, date) >= L.periodOf(scope, today()) ? date : today();
     form = { scope, period: L.periodOf(scope, base), target: 1, repeats: scope === 'daily', days: [], description: '' }; history.pushState({ page, form: 1 }, ''); scrollTo(0, 0); },
   cancel: () => history.back(),
@@ -262,6 +268,10 @@ document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 60000);
 
 async function start() {
+  if (/error_description|error_code/.test(location.hash)) {
+    error = 'O link do e-mail expirou ou já foi usado. Peça um novo em "Esqueci a senha".';
+    history.replaceState(null, '', location.pathname);
+  }
   if (!SUPABASE_URL || !SUPABASE_KEY) { $app.innerHTML = '<h1>EVOLVE</h1><p>Falta configurar: abra o arquivo <b>config.js</b> e cole a URL e a chave do Supabase (veja o guia).</p>'; return; }
   const { createClient } = globalThis.__supabase || await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm');
   sb = createClient(SUPABASE_URL, SUPABASE_KEY);

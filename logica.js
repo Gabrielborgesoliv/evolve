@@ -51,6 +51,19 @@ export function otherDays(data, date) {
   }
   return out.sort((a, b) => a.position - b.position);
 }
+// Sequência: dias seguidos com todos os diários concluídos.
+// Dia sem objetivo não conta nem quebra; hoje incompleto ainda não quebra.
+export function streak(data, today) {
+  const first = data.versions.reduce((m, v) => v.valid_from < m ? v.valid_from : m, today);
+  let run = 0, best = 0;
+  for (let day = first; day <= today; day = addDays(day, 1)) {
+    const s = summary(itemsFor(data, 'daily', day));
+    if (!s.total) continue;
+    if (s.done === s.total) best = Math.max(best, ++run);
+    else if (day !== today) run = 0;
+  }
+  return { current: run, best };
+}
 // Média das porcentagens diárias por mês (ignora dias sem objetivos e futuros).
 export function monthly(data, today, months = 6) {
   const out = [], t = toDate(today);
