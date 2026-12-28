@@ -9,10 +9,6 @@ const br = s => s.split('-').reverse().join('/');
 const short = s => br(s).slice(0, 5);
 const fmt = (s, o) => L.toDate(s).toLocaleDateString('pt-BR', o);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-export const SUGGESTED = ['Saúde','Estilo','Aprendizado','Cuidados pessoais','Fé'];
-export const sameName = (a, b) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');
-export const missingSuggested = () => SUGGESTED.filter(n => !S.data.categories.some(c => sameName(c.name, n)));
-
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#355B45"/><path d="M16 7a9 9 0 1 1-9 9" fill="none" stroke="#E8F0E9" stroke-width="3.5" stroke-linecap="round"/></svg>';
 export const brand = `<span class="brand">${LOGO}EVOLVE</span>`;
 
@@ -30,9 +26,6 @@ export function authView() {
        <button class="pri" value="in">Entrar</button><button class="btn soft" value="up">Criar conta</button></form>
        <button class="btn text wide" data-a="forgot">Esqueci a senha</button>`) + '</div>';
 }
-
-const catName = i => i.period >= L.periodOf(i.scope, today())
-  ? S.data.categories.find(c => c.id === i.category_id)?.name : i.category_name;
 
 // Anel do botão de concluir: em quantidade, um arco por parte.
 function arc(i) {
@@ -55,8 +48,7 @@ function card(i, arrows) {
   const chip = (ic, text, cls = '') => `<span class="${cls}">${ic ? icon(ic) : ''}${text}</span>`;
   const amount = kind === 'duration' ? `${i.done && !i.minutes ? i.duration_min : i.minutes}/${i.duration_min} min`
     : kind === 'quantity' ? `${Math.min(i.count, i.target)}/${i.target}` : '';
-  const meta = [amount && chip('', amount, 'amount'), i.at_time && chip('clock', esc(i.at_time)),
-    catName(i) && chip('tag', esc(catName(i))), kind !== 'duration' && i.duration_min && chip('timer', i.duration_min + ' min'),
+  const meta = [amount && chip('', amount, 'amount'), i.at_time && chip('clock', esc(i.at_time)), kind !== 'duration' && i.duration_min && chip('timer', i.duration_min + ' min'),
     i.days.length && chip('repeat', i.days.map(d => DAYS[d]).join(', ')),
     i.deadline && chip('calendar', 'Prazo ' + short(i.deadline)),
     i.deadline && !i.done && i.deadline < today() && chip('alert', 'Atrasado', 'late'),
@@ -169,10 +161,6 @@ const seg = (name, options, value, attrs = '') => `<div class="seg" role="radiog
 export function settings() {
   const p = S.data.prefs;
   return `<header class="head"><h2>Ajustes</h2></header>
-    <h3>Categorias</h3><section class="group">
-      ${S.data.categories.map(c => `<div class="card row-item" data-id="${c.id}">${icon('tag')}<span>${esc(c.name)}</span><button class="icon-btn" data-a="rencat" aria-label="Renomear ${esc(c.name)}">${icon('edit')}</button><button class="icon-btn danger" data-a="delcat" aria-label="Excluir ${esc(c.name)}">${icon('trash')}</button></div>`).join('') || '<p class="muted" style="padding-top:12px">Você ainda não tem categorias.</p>'}
-      <form data-f="cat" class="inline" novalidate><label><span class="sr">Nova categoria</span><input name="name" maxlength="40" required placeholder="Nova categoria"></label><button class="pri">Adicionar</button></form>
-      ${missingSuggested().length ? '<button class="btn text" data-a="suggest">Adicionar categorias sugeridas</button>' : ''}</section>
     <h3>Preferências</h3><form data-f="prefs" class="group" novalidate>
       <label class="field"><span class="label">Seu nome</span><input name="name" maxlength="40" value="${esc(p.name)}" autocomplete="nickname"></label>
       ${toggle('hideDone', 'Esconder objetivos concluídos', p.hideDone)}${toggle('editPast', 'Permitir marcar dias e semanas passados', p.editPast)}
@@ -196,7 +184,6 @@ export function goalForm() {
     <div class="group-field"><span class="label">Tipo</span>${seg('kind', [['simple', 'Simples'], ['quantity', 'Quantidade'], ['duration', 'Duração']], f.kind, 'data-c="kind"')}</div>
     <div data-k="quantity" ${f.kind === 'quantity' ? '' : 'hidden'}>${field('Quantas vezes', inp('target', 'number', f.target > 1 ? f.target : 2, 'min="2" max="100" inputmode="numeric"'))}</div>
     <div data-k="duration" ${f.kind === 'duration' ? '' : 'hidden'}>${field('Duração em minutos', inp('duration_min', 'number', f.duration_min || 60, 'min="1" max="1440" inputmode="numeric"'))}</div>
-    ${field('Categoria', `<select name="category_id"><option value="">Sem categoria</option>${S.data.categories.map(c => `<option value="${c.id}" ${c.id === f.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`)}
     ${field('Horário (opcional)', inp('at_time', 'time', f.at_time))}
     ${field('Descrição (opcional)', `<textarea name="description" maxlength="1000">${esc(f.description)}</textarea>`)}
     <div class="group-field">${toggle('repeats', `Repetir ${w ? 'toda semana' : 'nos próximos dias'}`, f.repeats)}

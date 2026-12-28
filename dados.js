@@ -9,7 +9,7 @@ export async function connect() {
 }
 export async function q(promise) { const r = await promise; if (r.error) throw r.error; return r.data; }
 
-const TABLES = { goals: ['id'], goal_versions: ['goal_id', 'valid_from'], checkins: ['goal_id', 'period', 'n'], categories: ['name'], preferences: ['user_id'] };
+const TABLES = { goals: ['id'], goal_versions: ['goal_id', 'valid_from'], checkins: ['goal_id', 'period', 'n'], preferences: ['user_id'] };
 export const ALL = Object.keys(TABLES);
 // Em blocos: o Supabase devolve no máximo 1000 linhas por vez.
 async function all(table) {

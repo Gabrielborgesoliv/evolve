@@ -74,7 +74,6 @@ async function act(fn, after = () => load()) {
 const only = (...tables) => () => load(tables);
 
 const versionOf = i => ({ valid_from: i.period, active: true, title: i.title, description: i.description,
-  category_id: i.category_id, category_name: S.data.categories.find(c => c.id === i.category_id)?.name ?? null,
   at_time: i.at_time || null, duration_min: i.duration_min || null, target: i.target, repeats: i.repeats,
   days: i.days, deadline: i.deadline || null });
 const save = (id, scope, v) => q(D.sb.rpc('save_goal', { p_id: id, p_scope: scope, p: v }));
@@ -84,14 +83,6 @@ const checkin = (i, extra = {}) => act(() => q(D.sb.from('checkins').insert({ go
 
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
 function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.error = S.notice = ''; scrollTo(0, 0); }
-function categoryName(raw, ignore) {
-  const name = (raw || '').trim();
-  if (!name) throw new Error('Dê um nome à categoria.');
-  if (name.length > 40) throw new Error('O nome da categoria pode ter até 40 letras.');
-  if (S.data.categories.some(c => c.id !== ignore && T.sameName(c.name, name))) throw new Error('Essa categoria já existe.');
-  return name;
-}
-
 const actions = {
   nav: v => { if (v !== S.page || S.form) go(v, today()); else { S.date = today(); S.error = S.notice = ''; } },
   move: v => S.date = L.addDays(S.date, Number(v) * (S.page === 'weekly' ? 7 : 1)),
@@ -114,7 +105,7 @@ const actions = {
     return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, () => loadSlice(i)),
   up: (_, i) => reorder(i, -1), down: (_, i) => reorder(i, 1),
   copy: async () => {
-    const period = L.weekStart(S.date), key = i => JSON.stringify([i.title, i.description, i.category_id, i.target, i.duration_min, i.at_time]);
+    const period = L.weekStart(S.date), key = i => JSON.stringify([i.title, i.description, i.target, i.duration_min, i.at_time]);
     const now = new Set(T.listed('weekly', period).map(key));
     const prev = T.listed('weekly', L.addDays(period, -7)).filter(i => !i.repeats && !now.has(key(i)));
     if (!prev.length) { S.error = 'Não há objetivos novos para copiar da semana anterior.'; render(); return; }
@@ -124,11 +115,6 @@ const actions = {
       S.notice = 'Objetivos copiados.';
     }, goalTables);
   },
-  suggest: () => act(() => q(D.sb.from('categories').insert(T.missingSuggested().map(name => ({ name })))), only('categories')),
-  rencat: async (_, __, id) => { const raw = await ask({ title: 'Renomear categoria', ok: 'Salvar', input: { value: S.data.categories.find(c => c.id === id).name, max: 40, label: 'Nome da categoria' } });
-    if (raw !== null) act(async () => q(D.sb.from('categories').update({ name: categoryName(raw, id) }).eq('id', id)), only('categories')); },
-  delcat: async (_, __, id) => await ask({ title: 'Excluir categoria?', text: 'Os objetivos continuam, sem categoria.', ok: 'Excluir', danger: true })
-    && act(() => q(D.sb.from('categories').delete().eq('id', id)), only('categories')),
   logout: () => act(async () => { const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
   delaccount: async () => {
     const typed = await ask({ title: 'Excluir sua conta?', text: 'Isto apaga a conta e TODOS os dados, sem volta. Para confirmar, digite EXCLUIR.', ok: 'Excluir conta', danger: true, input: { label: 'Digite EXCLUIR' } });
@@ -190,7 +176,6 @@ function invalid(form, name, message) {
 function valid(form, kind, v) {
   if (kind === 'login' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) return invalid(form, 'email', 'Digite um e-mail válido.');
   if ((kind === 'login' || kind === 'newpass') && v.password.length < 8) return invalid(form, 'password', 'A senha precisa ter pelo menos 8 caracteres.');
-  if (kind === 'cat' && !v.name.trim()) return invalid(form, 'name', 'Dê um nome à categoria.');
   if (kind === 'goal') {
     const whole = (x, min, max) => Number.isInteger(Number(x)) && Number(x) >= min && Number(x) <= max;
     if (!v.title.trim()) return invalid(form, 'title', 'Dê um nome ao objetivo.');
@@ -231,11 +216,10 @@ $app.addEventListener('submit', e => {
     S.user = r.session?.user ?? null;
   });
   if (kind === 'newpass') act(async () => { await q(D.sb.auth.updateUser({ password: v.password })); S.recovering = false; S.notice = 'Senha alterada.'; });
-  if (kind === 'cat') act(async () => q(D.sb.from('categories').insert({ name: categoryName(v.name) })), only('categories'));
   if (kind === 'prefs') savePrefs(e.target);
   if (kind === 'goal') {
     const f = S.form;
-    const next = { ...f, ...v, title: v.title.trim(), category_id: v.category_id || null,
+    const next = { ...f, ...v, title: v.title.trim(), 
       target: v.kind === 'quantity' ? Number(v.target) : 1,
       // Objetivo antigo de quantidade mantém a duração informativa que já tinha.
       duration_min: v.kind === 'duration' ? Number(v.duration_min) : v.kind === 'quantity' && L.kindOf(f) === 'quantity' ? f.duration_min || null : null,
@@ -257,7 +241,7 @@ $app.addEventListener('submit', e => {
 function refresh() {
   if (!S.user || !S.data || S.form || busy || document.hidden) return;
   if (today() !== lastToday) { if (S.date === lastToday) S.date = today(); lastToday = today(); }
-  if (document.activeElement?.matches('input,textarea,select') || document.querySelector('dialog[open], details[open]') || [...$app.querySelectorAll('[name=minutes],[data-f=cat] input,[data-f=newpass] input')].some(i => i.value)) return;
+  if (document.activeElement?.matches('input,textarea,select') || document.querySelector('dialog[open], details[open]') || [...$app.querySelectorAll('[name=minutes],[data-f=newpass] input')].some(i => i.value)) return;
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
