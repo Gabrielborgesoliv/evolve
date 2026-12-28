@@ -12,9 +12,16 @@ function index(data) {
   const versions = {}, counts = {};
   for (const v of data.versions) (versions[v.goal_id] ||= []).push(v);
   for (const k in versions) versions[k].sort((a, b) => a.valid_from < b.valid_from ? 1 : -1);
-  for (const c of data.checkins) counts[c.goal_id + c.period] = (counts[c.goal_id + c.period] || 0) + 1;
-  const ix = { versions, counts }; cache.set(data, ix); return ix;
+  const minutes = {}, full = {};
+  for (const c of data.checkins) {
+    const k = c.goal_id + c.period;
+    counts[k] = (counts[k] || 0) + 1;
+    if (c.minutes) minutes[k] = (minutes[k] || 0) + c.minutes; else full[k] = true;
+  }
+  const ix = { versions, counts, minutes, full }; cache.set(data, ix); return ix;
 }
+// Tipo do objetivo: duração (tempo a cumprir), quantidade ou simples.
+export const kindOf = v => v.duration_min && v.target === 1 ? 'duration' : v.target > 1 ? 'quantity' : 'simple';
 // Objetivos que valem em um dia (daily) ou semana (weekly).
 export function itemsFor(data, scope, date) {
   const period = periodOf(scope, date), out = [];
@@ -31,15 +38,18 @@ export function itemsFor(data, scope, date) {
     // Prazo de objetivo semanal repetido acompanha a semana (mesmo dia da semana).
     const deadline = cur.deadline && cur.repeats && scope === 'weekly'
       ? addDays(period, (toDate(cur.deadline).getDay() + 6) % 7) : cur.deadline;
-    out.push({ ...cur, deadline, id: g.id, scope, position: g.position, period, count,
-      done: count >= cur.target, removed: !applies });
+    const ix = index(data), k = g.id + period, minutes = ix.minutes[k] || 0;
+    // Registro sem minutos (inclusive os antigos) vale como conclusão completa.
+    const done = kindOf(cur) === 'duration' ? !!ix.full[k] || minutes >= cur.duration_min : count >= cur.target;
+    const frac = done ? 1 : kindOf(cur) === 'duration' ? minutes / cur.duration_min : count / cur.target;
+    out.push({ ...cur, deadline, id: g.id, scope, position: g.position, period, count, minutes, done, frac, removed: !applies });
   }
   return out.sort((a, b) => a.position - b.position);
 }
 export function summary(all) {
-  const items = all.filter(i => !i.removed || i.done); // excluído e pendente não conta
+  const items = all.filter(i => !i.removed); // excluído não conta em lugar nenhum
   const total = items.length, done = items.filter(i => i.done).length;
-  const pct = total ? Math.round(100 * items.reduce((s, i) => s + Math.min(i.count / i.target, 1), 0) / total) : null;
+  const pct = total ? Math.round(100 * items.reduce((s, i) => s + i.frac, 0) / total) : null;
   return { total, done, pct };
 }
 // Diários ativos que repetem, mas não caem neste dia da semana.
@@ -64,16 +74,19 @@ export function streak(data, today) {
   }
   return { current: run, best };
 }
-// Média das porcentagens diárias por mês (ignora dias sem objetivos e futuros).
+// Por mês: média dos dias (diários) e das semanas iniciadas no mês (semanais).
 export function monthly(data, today, months = 6) {
   const out = [], t = toDate(today);
+  const avg = v => v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
   for (let m = months - 1; m >= 0; m--) {
-    const d = new Date(t.getFullYear(), t.getMonth() - m, 1, 12), key = iso(d).slice(0, 7), vals = [];
+    const d = new Date(t.getFullYear(), t.getMonth() - m, 1, 12), key = iso(d).slice(0, 7), days = [], weeks = [];
+    let done = 0, pending = 0;
     for (let day = iso(d); day.startsWith(key) && day <= today; day = addDays(day, 1)) {
       const s = summary(itemsFor(data, 'daily', day));
-      if (s.total) vals.push(s.pct);
+      if (s.total) { days.push(s.pct); done += s.done; pending += s.total - s.done; }
+      if (toDate(day).getDay() === 1) { const w = summary(itemsFor(data, 'weekly', day)); if (w.total) weeks.push(w.pct); }
     }
-    out.push({ month: key, pct: vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null });
+    out.push({ month: key, pct: avg(days), weekly: avg(weeks), done, pending });
   }
   return out;
 }
