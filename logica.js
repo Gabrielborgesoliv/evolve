@@ -28,7 +28,10 @@ export function itemsFor(data, scope, date) {
       (scope === 'weekly' || !cur.repeats || !cur.days.length || cur.days.includes(toDate(period).getDay()));
     if (!applies && !count) continue;          // registro feito nunca some
     if (!cur.active) cur = v.find(x => x.active) || cur;
-    out.push({ ...cur, id: g.id, scope, position: g.position, period, count,
+    // Prazo de objetivo semanal repetido acompanha a semana (mesmo dia da semana).
+    const deadline = cur.deadline && cur.repeats && scope === 'weekly'
+      ? addDays(period, (toDate(cur.deadline).getDay() + 6) % 7) : cur.deadline;
+    out.push({ ...cur, deadline, id: g.id, scope, position: g.position, period, count,
       done: count >= cur.target, removed: !applies });
   }
   return out.sort((a, b) => a.position - b.position);
@@ -38,6 +41,15 @@ export function summary(all) {
   const total = items.length, done = items.filter(i => i.done).length;
   const pct = total ? Math.round(100 * items.reduce((s, i) => s + Math.min(i.count / i.target, 1), 0) / total) : null;
   return { total, done, pct };
+}
+// Diários ativos que repetem, mas não caem neste dia da semana.
+export function otherDays(data, date) {
+  const shown = new Set(itemsFor(data, 'daily', date).map(i => i.id)), out = [];
+  for (const g of data.goals) {
+    const v = g.scope === 'daily' && !shown.has(g.id) && (index(data).versions[g.id] || []).find(v => v.valid_from <= date);
+    if (v && v.active && v.repeats && v.days.length) out.push({ ...v, id: g.id, scope: 'daily', position: g.position, period: date, count: 0 });
+  }
+  return out.sort((a, b) => a.position - b.position);
 }
 // Média das porcentagens diárias por mês (ignora dias sem objetivos e futuros).
 export function monthly(data, today, months = 6) {

@@ -5,8 +5,8 @@ const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const br = s => s.split('-').reverse().join('/');
-let sb, user, data, page = 'home', date = L.iso(new Date()), form = null, error = '', busy = false, recovering = false;
-let lastToday = date;
+let sb, user, data, page = 'home', date = L.iso(new Date()), form = null, error = '', notice = '', busy = false, loading = false, recovering = false, email = '', seq = 0;
+let lastToday = date, rendered = date;
 const today = () => L.iso(new Date());
 
 async function q(promise) { const r = await promise; if (r.error) throw r.error; return r.data; }
@@ -22,35 +22,46 @@ async function all(table, order) {
   }
 }
 async function load() {
+  const mine = ++seq, uid = user?.id;
   const [goals, versions, checkins, categories, prefs] = await Promise.all([
     all('goals', ['id']), all('goal_versions', ['goal_id','valid_from']),
     all('checkins', ['goal_id','period','n']), all('categories', ['name']), all('preferences', ['user_id'])]);
+  if (mine !== seq || uid !== user?.id) return;
   data = { goals, versions, checkins, categories, prefs: prefs[0]?.data || {} };
 }
 const friendly = e => /Failed to fetch|NetworkError/i.test(e.message) ? 'Sem conexão. Nada foi salvo; tente de novo.'
   : /Invalid login/i.test(e.message) ? 'E-mail ou senha incorretos.'
+  : /already registered/i.test(e.message) ? 'Este e-mail já tem conta. Toque em Entrar.'
+  : /Email not confirmed/i.test(e.message) ? 'Confirme o e-mail pelo link recebido antes de entrar.'
+  : /rate limit|security purposes/i.test(e.message) ? 'Muitas tentativas. Espere alguns minutos.'
+  : /different from the old/i.test(e.message) ? 'A nova senha precisa ser diferente da atual.'
+  : /weak|Password should/i.test(e.message) ? 'Senha fraca. Use pelo menos 8 caracteres, misturando letras e números.'
+  : /Signups not allowed/i.test(e.message) ? 'A criação de novas contas está desativada.'
+  : /JWT|session/i.test(e.message) ? 'Sua sessão expirou. Saia e entre novamente.'
   : e.code === '23505' ? 'Esse item já existe (talvez salvo em outro aparelho).' : e.message;
 // Toda ação passa por aqui: trava toque duplo, salva, recarrega e mostra erros.
 async function act(fn) {
-  if (busy) return; busy = true; error = '';
+  if (busy) return; busy = true; error = ''; notice = ''; lock(true);
   try { await fn(); } catch (e) { error = friendly(e); }
   try { if (user) await load(); } catch (e) { error = friendly(e); }
-  busy = false; render();
+  busy = false; lock(false); render();
 }
+function lock(on) { $app.inert = on; $app.style.opacity = on ? .6 : 1; }
 
 function render() {
+  rendered = today();
   if (!user || recovering) return renderAuth();
-  if (!data) { $app.innerHTML = `${errBox()}<button data-a="retry" class="pri">Tentar carregar de novo</button>`; return; }
+  if (!data) { $app.innerHTML = loading || busy ? 'Carregando…' : `${errBox()}<button data-a="retry" class="pri">Tentar carregar de novo</button>`; return; }
   const body = form ? goalForm() : ({ home, daily: () => list('daily'), weekly: () => list('weekly'), progress, settings })[page]();
   $app.innerHTML = errBox() + body + `<nav>${[['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']]
     .map(([p, n]) => `<button data-a="nav" data-v="${p}" class="${page === p ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
 }
-const errBox = () => error ? `<p class="err">${esc(error)}</p>` : '';
+const errBox = () => (error ? `<p class="err" role="alert">${esc(error)}</p>` : '') + (notice ? `<p class="ok" role="status">${esc(notice)}</p>` : '');
 
 function renderAuth() {
   $app.innerHTML = `<h1>EVOLVE</h1>${errBox()}` + (recovering
     ? `<form data-f="newpass"><label>Nova senha<input name="password" type="password" minlength="8" required></label><button class="pri">Salvar senha</button></form>`
-    : `<form data-f="login"><label>E-mail<input name="email" type="email" required autocomplete="email"></label>
+    : `<form data-f="login"><label>E-mail<input name="email" type="email" value="${esc(email)}" required autocomplete="email"></label>
        <label>Senha<input name="password" type="password" minlength="8" required autocomplete="current-password"></label>
        <button class="pri" value="in">Entrar</button><button class="pri" value="up">Criar conta</button></form>
        <p><button data-a="forgot">Esqueci a senha</button></p>`);
@@ -67,7 +78,7 @@ function card(i, manage) {
     i.scope === 'weekly' && i.period === cur && i.days.includes(new Date().getDay()) && 'PARA HOJE',
     i.removed && 'excluído/alterado (mantido no histórico)'].filter(Boolean).join(' · ');
   return `<div class="card ${i.done ? 'done' : ''}" data-id="${i.id}" data-p="${i.period}" data-s="${i.scope}">
-    <b>${esc(i.title)}</b> <span>${i.count}/${i.target}</span><br><small>${esc(meta)}</small>
+    <b>${esc(i.title)}</b> <span>${Math.min(i.count, i.target)}/${i.target}</span><br><small>${esc(meta)}</small>
     ${i.description ? `<div>${esc(i.description)}</div>` : ''}
     <div class="row">${canCheck ? `<button data-a="plus" ${i.done ? 'disabled' : ''}>✓ ${i.target > 1 ? 'Registrar' : 'Concluir'}</button>
       <button data-a="minus" ${i.count ? '' : 'disabled'}>Desfazer</button>` : ''}
@@ -95,7 +106,15 @@ function list(scope) {
     <label>Ir para a data<input type="date" data-c="date" value="${date}"></label>
     ${past ? '<p><small>Período passado: só consulta' + (data.prefs.editPast ? ' e marcação' : '') + '.</small></p>' : `<button class="pri" data-a="new" data-v="${scope}">+ Novo objetivo</button>`}
     ${bar(L.summary(items))}${visible(items).map(i => card(i, true)).join('')}
+    ${period > L.periodOf(scope, today()) ? '<p><small>Período futuro: a marcação abre quando ele chegar.</small></p>' : ''}
+    ${scope === 'daily' && !past ? otherDays(period) : ''}
     ${scope === 'weekly' && !past ? '<button data-a="copy">Copiar objetivos da semana anterior</button>' : ''}`;
+}
+function otherDays(day) {
+  const items = L.otherDays(data, day);
+  return items.length ? `<h3>Repetem em outros dias</h3>${items.map(i => `<div class="card" data-id="${i.id}" data-p="${day}" data-s="daily" data-o="1">
+    <b>${esc(i.title)}</b><br><small>${i.days.map(d => DAYS[d]).join(', ')}</small>
+    <div class="row"><button data-a="edit">Editar</button><button data-a="del">Excluir</button></div></div>`).join('')}` : '';
 }
 function progress() {
   const t = today();
@@ -129,7 +148,7 @@ function goalForm() {
   const f = form, w = f.scope === 'weekly';
   const inp = (label, name, type, value, extra = '') => `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   return `<h2>${f.id ? 'Editar' : 'Novo'} objetivo ${w ? 'semanal' : 'diário'}</h2>
-    <form data-f="goal">${inp('Nome', 'title', 'text', f.title, 'maxlength="120" required')}
+    <p><small>${f.id ? 'Vale' : 'Começa'} ${w ? 'na semana de' : 'em'} ${br(f.period)}.</small></p><form data-f="goal">${inp('Nome', 'title', 'text', f.title, 'maxlength="120" required')}
     <label>Descrição<textarea name="description" maxlength="1000">${esc(f.description)}</textarea></label>
     <label>Categoria<select name="category_id"><option value="">Sem categoria</option>${data.categories.map(c => `<option value="${c.id}" ${c.id === f.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
     ${inp('Quantas vezes para concluir', 'target', 'number', f.target, 'min="1" max="100" required inputmode="numeric"')}
@@ -138,7 +157,7 @@ function goalForm() {
     <label><input type="checkbox" name="repeats" ${f.repeats ? 'checked' : ''}> Repetir ${w ? 'toda semana' : 'nos próximos dias'}</label>
     <p>${w ? 'Dias específicos (opcional)' : 'Em quais dias repetir (nenhum marcado = todos)'}</p>
     <div class="row">${DAYS.map((d, k) => `<label><input type="checkbox" name="days" value="${k}" ${f.days.includes(k) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
-    ${w ? inp('Prazo (opcional)', 'deadline', 'date', f.deadline) : ''}
+    ${w ? inp('Prazo (opcional, dentro da semana)', 'deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`) : ''}
     ${f.id ? '<p><small>A mudança vale deste período em diante. O histórico não muda.</small></p>' : ''}
     <button class="pri">Salvar</button></form><button data-a="cancel">Cancelar</button>`;
 }
@@ -150,14 +169,14 @@ const versionOf = i => ({ valid_from: i.period, active: true, title: i.title, de
 const save = (id, scope, v) => q(sb.rpc('save_goal', { p_id: id, p_scope: scope, p: v }));
 
 const actions = {
-  nav: v => { page = v; form = null; date = today(); error = ''; },
+  nav: v => { if (v !== page || form) history.pushState({ page: v }, ''); page = v; form = null; date = today(); error = notice = ''; },
   move: v => date = L.addDays(date, Number(v) * (page === 'weekly' ? 7 : 1)),
   today: () => date = today(),
   new: scope => { const base = page === scope && L.periodOf(scope, date) >= L.periodOf(scope, today()) ? date : today();
-    form = { scope, period: L.periodOf(scope, base), target: 1, repeats: scope === 'daily', days: [], description: '' }; scrollTo(0, 0); },
-  cancel: () => form = null,
+    form = { scope, period: L.periodOf(scope, base), target: 1, repeats: scope === 'daily', days: [], description: '' }; history.pushState({ page, form: 1 }, ''); scrollTo(0, 0); },
+  cancel: () => history.back(),
   retry: () => act(async () => {}),
-  edit: (_, i) => { form = { ...i }; scrollTo(0, 0); },
+  edit: (_, i) => { form = { ...i }; history.pushState({ page, form: 1 }, ''); scrollTo(0, 0); },
   del: (_, i) => confirm(`Excluir "${i.title}" deste período em diante? O histórico é mantido.`) && act(() => save(i.id, i.scope, { ...versionOf(i), active: false })),
   plus: (_, i) => act(() => q(sb.from('checkins').insert({ goal_id: i.id, period: i.period, n: i.count + 1 }))),
   minus: (_, i) => act(() => {
@@ -174,10 +193,11 @@ const actions = {
   rencat: (_, __, id) => { const name = prompt('Novo nome:', data.categories.find(c => c.id === id).name)?.trim();
     if (name) act(() => q(sb.from('categories').update({ name }).eq('id', id))); },
   delcat: (_, __, id) => confirm('Excluir categoria? Os objetivos continuam, sem categoria.') && act(() => q(sb.from('categories').delete().eq('id', id))),
-  logout: () => act(() => sb.auth.signOut().then(r => { if (r.error) throw r.error; })),
+  logout: () => act(async () => { const r = await sb.auth.signOut(); if (r.error) throw r.error;
+    user = data = form = null; page = 'home'; }),
   forgot: () => { const email = prompt('Seu e-mail:')?.trim(); if (email) act(async () => {
     await q(sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }));
-    error = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; }); },
+    notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; }); },
 };
 function reorder(item, dir) {
   const items = visible(L.itemsFor(data, item.scope, item.period)).filter(i => !i.removed);
@@ -191,7 +211,7 @@ function reorder(item, dir) {
 $app.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const el = b.closest('[data-id]');
-  const item = el?.dataset.s ? L.itemsFor(data, el.dataset.s, el.dataset.p).find(i => i.id === el.dataset.id) : null;
+  const item = el?.dataset.s ? (el.dataset.o ? L.otherDays(data, el.dataset.p) : L.itemsFor(data, el.dataset.s, el.dataset.p)).find(i => i.id === el.dataset.id) : null;
   actions[b.dataset.a](b.dataset.v, item, el?.dataset.id);
   if (!busy) render();
 });
@@ -200,15 +220,17 @@ $app.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target), v = Object.fromEntries(fd), kind = e.target.dataset.f;
   if (kind === 'login') act(async () => {
-    const cred = { email: v.email, password: v.password };
+    email = v.email.trim();
+    const cred = { email, password: v.password };
     const up = e.submitter?.value === 'up';
     const r = await q(up ? sb.auth.signUp({ ...cred, options: { emailRedirectTo: location.href.split('#')[0] } }) : sb.auth.signInWithPassword(cred));
-    if (up && !r.session) error = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.';
+    if (up && !r.session) notice = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.';
     user = r.session?.user ?? null;
   });
-  if (kind === 'newpass') act(async () => { await q(sb.auth.updateUser({ password: v.password })); recovering = false; error = 'Senha alterada.'; });
-  if (kind === 'cat') act(() => q(sb.from('categories').insert({ name: v.name.trim() })));
-  if (kind === 'prefs') act(() => q(sb.from('preferences').upsert({ user_id: user.id, data: { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast } })));
+  if (kind === 'newpass') act(async () => { await q(sb.auth.updateUser({ password: v.password })); recovering = false; notice = 'Senha alterada.'; });
+  if (kind === 'cat') act(async () => { if (!v.name.trim()) throw new Error('Dê um nome à categoria.');
+    await q(sb.from('categories').insert({ name: v.name.trim() })); });
+  if (kind === 'prefs') act(async () => { await q(sb.from('preferences').upsert({ user_id: user.id, data: { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast } })); notice = 'Preferências salvas.'; });
   if (kind === 'goal') {
     const f = form;
     const next = { ...f, ...v, title: v.title.trim(), category_id: v.category_id || null, target: Number(v.target),
@@ -217,7 +239,12 @@ $app.addEventListener('submit', e => {
     form = next;
     act(async () => {
       if (!next.title) throw new Error('Dê um nome ao objetivo.');
+      if (f.scope === 'daily' && !next.repeats) next.days = [];
       await save(f.id ?? null, f.scope, versionOf(next)); form = null;
+      history.back();
+      if (f.scope === 'daily' && next.days.length && !next.days.includes(L.toDate(f.period).getDay()))
+        notice = `Salvo. Vai aparecer em: ${next.days.map(d => DAYS[d]).join(', ')}.`;
+      else notice = 'Objetivo salvo.';
     });
   }
 });
@@ -226,9 +253,11 @@ $app.addEventListener('submit', e => {
 function refresh() {
   if (!user || form || busy || document.hidden) return;
   if (today() !== lastToday) { if (date === lastToday) date = today(); lastToday = today(); }
-  if (document.activeElement?.matches('input,textarea,select')) return;
-  act(async () => {});
+  if (document.activeElement?.matches('input,textarea,select') || page === 'settings') return;
+  const before = JSON.stringify(data), day = lastToday;
+  load().then(() => { if (!form && !busy && (JSON.stringify(data) !== before || day !== rendered)) render(); }).catch(() => {});
 }
+addEventListener('popstate', e => { form = null; page = e.state?.page || 'home'; if (user && data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 60000);
 
@@ -240,7 +269,7 @@ async function start() {
     if (event === 'PASSWORD_RECOVERY') recovering = true;
     const next = session?.user ?? null, changed = next?.id !== user?.id;
     user = next;
-    if (changed) { data = null; form = null; page = 'home'; if (user) { try { await load(); } catch (e) { error = friendly(e); } } }
+    if (changed) { data = null; form = null; page = 'home'; if (user) { loading = true; render(); try { await load(); } catch (e) { error = friendly(e); } loading = false; } }
     render();
   }));
 }
