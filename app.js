@@ -74,18 +74,20 @@ function card(i, manage) {
     ${editable ? `<button data-a="edit">Editar</button><button data-a="del">Excluir</button>
       <button data-a="up" aria-label="Subir">↑</button><button data-a="down" aria-label="Descer">↓</button>` : ''}</div></div>`;
 }
+// Excluídos somem do período atual e dos próximos; continuam no passado e no histórico.
+const listed = (scope, d) => L.itemsFor(data, scope, d).filter(i => !i.removed || i.period < L.periodOf(scope, today()));
 const visible = items => data.prefs.hideDone ? items.filter(i => !i.done) : items;
 const bar = s => s.total ? `<p>${s.done} de ${s.total} concluídos · ${s.pct}%</p><progress max="100" value="${s.pct}"></progress>` : `<p>Nenhum objetivo.</p>`;
 
 function home() {
-  const t = today(), d = L.itemsFor(data, 'daily', t), w = L.itemsFor(data, 'weekly', t);
+  const t = today(), d = listed('daily', t), w = listed('weekly', t);
   return `<h2>${data.prefs.name ? 'Olá, ' + esc(data.prefs.name) : 'EVOLVE'}</h2><p>${esc(new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }))}</p>
     <div class="row"><button data-a="new" data-v="daily">+ Objetivo diário</button><button data-a="new" data-v="weekly">+ Objetivo semanal</button></div>
-    <h3>Hoje</h3>${bar(L.summary(d))}${visible(d).map(i => card(i)).join('')}
-    <h3>Esta semana</h3>${bar(L.summary(w))}${visible(w).map(i => card(i)).join('')}`;
+    <h3>Hoje</h3>${bar(L.summary(d))}${visible(d).map(i => card(i, true)).join('')}
+    <h3>Esta semana</h3>${bar(L.summary(w))}${visible(w).map(i => card(i, true)).join('')}`;
 }
 function list(scope) {
-  const period = L.periodOf(scope, date), items = L.itemsFor(data, scope, date);
+  const period = L.periodOf(scope, date), items = listed(scope, date);
   const label = scope === 'daily' ? br(period) : `${br(period)} a ${br(L.addDays(period, 6))}`;
   const past = period < L.periodOf(scope, today());
   return `<h2>${scope === 'daily' ? 'Objetivos diários' : 'Objetivos semanais'}</h2>
@@ -178,7 +180,7 @@ const actions = {
     error = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; }); },
 };
 function reorder(item, dir) {
-  const items = visible(L.itemsFor(data, item.scope, date)).filter(i => !i.removed);
+  const items = visible(L.itemsFor(data, item.scope, item.period)).filter(i => !i.removed);
   const other = items[items.findIndex(i => i.id === item.id) + dir];
   if (other) act(async () => {
     await q(sb.from('goals').update({ position: other.position }).eq('id', item.id));
