@@ -3,18 +3,51 @@ import * as L from './logica.js';
 import * as D from './dados.js';
 import * as T from './telas.js';
 import { S, today } from './estado.js';
+import { ask } from './janela.js';
+import { icon } from './icones.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
 const { q } = D;
 
+const NAV = [['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']];
+const previous = {};
+let shownView = '', justDone = null, noticeTimer;
 function render() {
   rendered = today();
-  if (!S.user || S.recovering) return $app.innerHTML = T.authView();
-  if (!S.data) return $app.innerHTML = loading || busy ? 'Carregando…' : `${T.errBox()}<button data-a="retry" class="pri">Tentar carregar de novo</button>`;
-  const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress: T.progress, settings: T.settings };
-  $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]()) + `<nav>${[['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']]
-    .map(([p, n]) => `<button data-a="nav" data-v="${p}" class="${S.page === p ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
+  applyTheme();
+  const view = !S.user || S.recovering ? 'auth' : !S.data ? 'load' : S.form ? 'form' : S.page;
+  // A animação de entrada só acontece ao trocar de tela, não a cada salvamento.
+  $app.classList.toggle('enter', view !== shownView); shownView = view;
+  if (view === 'auth') $app.innerHTML = T.authView();
+  else if (view === 'load') $app.innerHTML = loading || busy ? T.loadingView() : `${T.errBox()}<button data-a="retry" class="pri wide">Tentar carregar de novo</button>`;
+  else {
+    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress: T.progress, settings: T.settings };
+    $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]()) + `<nav aria-label="Principal">${T.brand}${NAV
+      .map(([p, n]) => `<button data-a="nav" data-v="${p}" class="${S.page === p ? 'on' : ''}" ${S.page === p ? 'aria-current="page"' : ''}>${icon(p)}${n}</button>`).join('')}</nav>`;
+  }
+  animate();
+  clearTimeout(noticeTimer);
+  if (S.notice) noticeTimer = setTimeout(() => { S.notice = ''; $app.querySelector('.ok')?.remove(); }, 5000);
+}
+// Barras e anéis partem do valor anterior até o novo.
+function animate() {
+  for (const el of $app.querySelectorAll('[data-anim]')) {
+    const key = el.dataset.anim, next = el.style.getPropertyValue('--v'), before = previous[key];
+    previous[key] = next;
+    if (before === undefined || before === next) continue;
+    el.style.setProperty('--v', before); el.getBoundingClientRect(); el.style.setProperty('--v', next);
+  }
+  if (justDone) $app.querySelector(`.goal.done[data-id="${justDone}"]`)?.classList.add('just-done');
+  justDone = null;
+}
+function applyTheme() {
+  if (!S.data?.prefs) return;
+  const theme = S.data.prefs.theme || 'auto', root = document.documentElement;
+  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  try { localStorage.setItem('evolve-tema', theme); } catch {}
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+  document.querySelector('meta[name=theme-color]').content = bg;
 }
 
 // Atualiza só as tabelas pedidas. Respostas antigas não sobrescrevem as novas.
@@ -29,7 +62,8 @@ async function loadSlice(i) {
   seq++;
   S.data = { ...S.data, checkins: [...S.data.checkins.filter(c => !(c.goal_id === i.id && c.period === i.period)), ...rows] };
 }
-function lock(on) { $app.inert = on; $app.style.opacity = on ? .6 : 1; }
+let pressed = null;
+function lock(on) { $app.inert = on; $app.setAttribute('aria-busy', on); pressed?.classList.toggle('loading', on); if (!on) pressed = null; }
 // Toda ação passa por aqui: trava toque duplo, salva, atualiza e mostra erros.
 async function act(fn, after = () => load()) {
   if (busy) return; busy = true; S.error = S.notice = ''; lock(true);
@@ -46,7 +80,7 @@ const versionOf = i => ({ valid_from: i.period, active: true, title: i.title, de
 const save = (id, scope, v) => q(D.sb.rpc('save_goal', { p_id: id, p_scope: scope, p: v }));
 const goalTables = only('goals', 'goal_versions');
 const checkin = (i, extra = {}) => act(() => q(D.sb.from('checkins').insert({ goal_id: i.id, period: i.period,
-  n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), () => loadSlice(i));
+  n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), async () => { await loadSlice(i); justDone = i.id; });
 
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
 function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.error = S.notice = ''; scrollTo(0, 0); }
@@ -69,7 +103,8 @@ const actions = {
   cancel: () => history.back(),
   retry: () => act(async () => {}),
   edit: (_, i) => openForm({ ...i }),
-  del: (_, i) => confirm(`Excluir "${i.title}" deste período em diante? Os períodos anteriores são mantidos.`) && act(() => save(i.id, i.scope, { ...versionOf(i), active: false }), goalTables),
+  del: async (_, i) => await ask({ title: 'Excluir objetivo?', text: `"${i.title}" sai deste período em diante. Os períodos anteriores são mantidos.`, ok: 'Excluir', danger: true })
+    && act(() => save(i.id, i.scope, { ...versionOf(i), active: false }), goalTables),
   plus: (_, i) => checkin(i),
   time: (_, i, __, el) => { const minutes = Number(el.querySelector('[name=minutes]').value);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) { S.error = 'Digite os minutos feitos (de 1 a 1440).'; return; }
@@ -78,31 +113,36 @@ const actions = {
     const n = Math.max(...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n));
     return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, () => loadSlice(i)),
   up: (_, i) => reorder(i, -1), down: (_, i) => reorder(i, 1),
-  copy: () => {
+  copy: async () => {
     const period = L.weekStart(S.date), key = i => JSON.stringify([i.title, i.description, i.category_id, i.target, i.duration_min, i.at_time]);
     const now = new Set(T.listed('weekly', period).map(key));
     const prev = T.listed('weekly', L.addDays(period, -7)).filter(i => !i.repeats && !now.has(key(i)));
-    if (!prev.length) { S.error = 'Não há objetivos novos para copiar da semana anterior.'; return; }
-    if (!confirm(`Copiar ${prev.length} objetivo(s) para a semana de ${period.split('-').reverse().join('/')}?\n\n${prev.map(i => '• ' + i.title).join('\n')}`)) return;
+    if (!prev.length) { S.error = 'Não há objetivos novos para copiar da semana anterior.'; render(); return; }
+    if (!await ask({ title: `Copiar ${prev.length} objetivo(s)?`, text: `Vão para a semana de ${period.split('-').reverse().join('/')}:\n\n${prev.map(i => '• ' + i.title).join('\n')}`, ok: 'Copiar' })) return;
     act(async () => {
       for (const i of prev) await save(null, 'weekly', { ...versionOf(i), valid_from: period, deadline: i.deadline ? L.addDays(i.deadline, 7) : null });
       S.notice = 'Objetivos copiados.';
     }, goalTables);
   },
   suggest: () => act(() => q(D.sb.from('categories').insert(T.missingSuggested().map(name => ({ name })))), only('categories')),
-  rencat: (_, __, id) => { const raw = prompt('Novo nome:', S.data.categories.find(c => c.id === id).name);
+  rencat: async (_, __, id) => { const raw = await ask({ title: 'Renomear categoria', ok: 'Salvar', input: { value: S.data.categories.find(c => c.id === id).name, max: 40, label: 'Nome da categoria' } });
     if (raw !== null) act(async () => q(D.sb.from('categories').update({ name: categoryName(raw, id) }).eq('id', id)), only('categories')); },
-  delcat: (_, __, id) => confirm('Excluir categoria? Os objetivos continuam, sem categoria.') && act(() => q(D.sb.from('categories').delete().eq('id', id)), only('categories')),
+  delcat: async (_, __, id) => await ask({ title: 'Excluir categoria?', text: 'Os objetivos continuam, sem categoria.', ok: 'Excluir', danger: true })
+    && act(() => q(D.sb.from('categories').delete().eq('id', id)), only('categories')),
   logout: () => act(async () => { const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
-  delaccount: () => {
-    const typed = prompt('Isto apaga sua conta e TODOS os dados, sem volta. Para confirmar, digite EXCLUIR:');
+  delaccount: async () => {
+    const typed = await ask({ title: 'Excluir sua conta?', text: 'Isto apaga a conta e TODOS os dados, sem volta. Para confirmar, digite EXCLUIR.', ok: 'Excluir conta', danger: true, input: { label: 'Digite EXCLUIR' } });
     if (typed === null) return;
-    if (typed.trim().toUpperCase() !== 'EXCLUIR') { S.error = 'Conta não excluída: a palavra não confere.'; return; }
+    if (typed.trim().toUpperCase() !== 'EXCLUIR') { S.error = 'Conta não excluída: a palavra não confere.'; render(); return; }
     act(async () => { await q(D.sb.rpc('delete_account')); await D.sb.auth.signOut({ scope: 'local' }); clearUser(); S.notice = 'Conta excluída.'; });
   },
-  forgot: () => { const email = prompt('Seu e-mail:')?.trim(); if (email) act(async () => {
-    await q(D.sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }));
-    S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; }); },
+  forgot: async () => {
+    const typed = await ask({ title: 'Recuperar senha', text: 'Enviaremos um link para o seu e-mail.', ok: 'Enviar link', input: { type: 'email', value: $app.querySelector('[name=email]')?.value, label: 'Seu e-mail' } });
+    const email = typed?.trim();
+    if (email) act(async () => {
+      await q(D.sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }));
+      S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; });
+  },
 };
 const clearUser = () => { S.user = S.data = S.form = null; S.page = 'home'; };
 function reorder(item, dir) {
@@ -115,9 +155,51 @@ $app.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const el = b.closest('[data-id]');
   const item = el?.dataset.s ? (el.dataset.o ? L.otherDays(S.data, el.dataset.p) : L.itemsFor(S.data, el.dataset.s, el.dataset.p)).find(i => i.id === el.dataset.id) : null;
-  actions[b.dataset.a](b.dataset.v, item, el?.dataset.id, el);
-  if (!busy) render();
+  b.closest('details.menu')?.removeAttribute('open');
+  const name = b.dataset.a;
+  pressed = name === 'nav' ? null : b;
+  actions[name](b.dataset.v, item, el?.dataset.id, el);
+  // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
+  if (!busy && ['nav', 'move', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
+// Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
+document.addEventListener('click', e => {
+  for (const m of $app.querySelectorAll('details.menu[open]')) if (!m.contains(e.target)) m.open = false;
+});
+$app.addEventListener('toggle', e => {
+  const m = e.target;
+  if (m.matches?.('details.menu') && m.open) { m.classList.remove('above'); m.classList.toggle('above', m.lastElementChild.getBoundingClientRect().bottom > innerHeight - 90); }
+}, true);
+addEventListener('keydown', e => { if (e.key === 'Escape') for (const m of $app.querySelectorAll('details.menu[open]')) { m.open = false; m.querySelector('summary').focus(); } });
+$app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.name === 'minutes') e.target.nextElementSibling.click(); });
+$app.addEventListener('input', e => clearError(e.target));
+
+// Validação com a mensagem junto do campo.
+function clearError(field) {
+  if (field.getAttribute?.('aria-invalid') !== 'true') return;
+  field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby');
+  field.parentElement.querySelector('.field-err')?.remove();
+}
+function invalid(form, name, message) {
+  const field = form.elements[name]; clearError(field);
+  field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', 'erro-' + name);
+  field.insertAdjacentHTML('afterend', `<span class="field-err" id="erro-${name}" role="alert"></span>`);
+  field.nextElementSibling.textContent = message; field.focus();
+  return false;
+}
+function valid(form, kind, v) {
+  if (kind === 'login' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) return invalid(form, 'email', 'Digite um e-mail válido.');
+  if ((kind === 'login' || kind === 'newpass') && v.password.length < 8) return invalid(form, 'password', 'A senha precisa ter pelo menos 8 caracteres.');
+  if (kind === 'cat' && !v.name.trim()) return invalid(form, 'name', 'Dê um nome à categoria.');
+  if (kind === 'goal') {
+    const whole = (x, min, max) => Number.isInteger(Number(x)) && Number(x) >= min && Number(x) <= max;
+    if (!v.title.trim()) return invalid(form, 'title', 'Dê um nome ao objetivo.');
+    if (v.kind === 'quantity' && !whole(v.target, 2, 100)) return invalid(form, 'target', 'Use um número de 2 a 100.');
+    if (v.kind === 'duration' && !whole(v.duration_min, 1, 1440)) return invalid(form, 'duration_min', 'Use de 1 a 1440 minutos.');
+    if (v.deadline && (v.deadline < S.form.period || v.deadline > L.addDays(S.form.period, 6))) return invalid(form, 'deadline', 'O prazo precisa estar dentro da semana.');
+  }
+  return true;
+}
 $app.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.c === 'date' && t.value) { S.date = t.value; render(); }
@@ -129,9 +211,9 @@ $app.addEventListener('change', e => {
 let prefsQueue = Promise.resolve();
 function savePrefs(form) {
   const v = Object.fromEntries(new FormData(form));
-  const prefs = { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast }, user_id = S.user.id;
+  const prefs = { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast, theme: v.theme || 'auto' }, user_id = S.user.id;
   const status = text => { const el = document.getElementById('prefs-status'); if (el) el.textContent = text; };
-  S.data = { ...S.data, prefs }; seq++; status('Salvando…');
+  S.data = { ...S.data, prefs }; seq++; applyTheme(); status('Salvando…');
   prefsQueue = prefsQueue.then(() => q(D.sb.from('preferences').upsert({ user_id, data: prefs })))
     .then(() => status('Preferências salvas.'))
     .catch(e => { S.error = D.friendly(e); status(S.error); });
@@ -139,6 +221,8 @@ function savePrefs(form) {
 $app.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target), v = Object.fromEntries(fd), kind = e.target.dataset.f;
+  if (kind !== 'prefs' && !valid(e.target, kind, v)) return;
+  pressed = e.submitter || e.target.querySelector('button.pri');
   if (kind === 'login') act(async () => {
     S.email = v.email.trim();
     const cred = { email: S.email, password: v.password }, up = e.submitter?.value === 'up';
@@ -159,9 +243,6 @@ $app.addEventListener('submit', e => {
     // Guarda o que foi digitado caso o salvamento falhe.
     S.form = next;
     act(async () => {
-      if (!next.title) throw new Error('Dê um nome ao objetivo.');
-      if (next.kind === 'quantity' && !(next.target >= 2 && next.target <= 100)) throw new Error('A quantidade vai de 2 a 100.');
-      if (next.kind === 'duration' && !(next.duration_min >= 1 && next.duration_min <= 1440)) throw new Error('A duração vai de 1 a 1440 minutos.');
       // Dias marcados em um diário significam que ele repete nesses dias.
       if (f.scope === 'daily' && next.days.length) next.repeats = true;
       await save(f.id ?? null, f.scope, versionOf(next)); S.form = null;
@@ -176,11 +257,11 @@ $app.addEventListener('submit', e => {
 function refresh() {
   if (!S.user || !S.data || S.form || busy || document.hidden) return;
   if (today() !== lastToday) { if (S.date === lastToday) S.date = today(); lastToday = today(); }
-  if (document.activeElement?.matches('input,textarea,select') || [...$app.querySelectorAll('[name=minutes],[data-f=cat] input,[data-f=newpass] input')].some(i => i.value)) return;
+  if (document.activeElement?.matches('input,textarea,select') || document.querySelector('dialog[open], details[open]') || [...$app.querySelectorAll('[name=minutes],[data-f=cat] input,[data-f=newpass] input')].some(i => i.value)) return;
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
-addEventListener('popstate', e => { S.form = null; S.page = e.state?.page || 'home'; if (S.user && S.data) render(); });
+addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; if (S.user && S.data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.
@@ -204,4 +285,4 @@ async function start() {
     render();
   }));
 }
-start().catch(() => $app.innerHTML = '<p class="err">Não foi possível carregar. Verifique a internet e o config.js, depois atualize a página.</p>');
+start().catch(() => $app.innerHTML = '<p class="err" role="alert">Não foi possível carregar. Verifique a internet e atualize a página.</p>');

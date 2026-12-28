@@ -1,14 +1,18 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>EVOLVE</title>
-<style>
-*{box-sizing:border-box}body{font:16px system-ui,sans-serif;margin:0 auto;max-width:600px;padding:12px 12px 90px;overflow-wrap:anywhere}
-.err,.ok{position:sticky;top:4px;z-index:2}
-input,select,textarea,button{font:inherit;min-height:46px;padding:8px 12px;border:1px solid #999;border-radius:8px;background:#fff;color:#111}
-input,select,textarea{width:100%}label{display:block;margin:10px 0}input[type=checkbox]{width:24px;min-height:24px;vertical-align:middle}
-button{cursor:pointer}.pri{background:#111;color:#fff;width:100%;margin-top:8px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.card{border:1px solid #ccc;border-radius:10px;padding:10px;margin:8px 0}.done b{text-decoration:line-through;color:#666}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ccc}
-nav button{flex:1;border:0;border-radius:0;font-size:13px;min-height:60px;padding:4px}nav .on{font-weight:bold;background:#eee}
-progress{width:100%;height:14px}small{color:#555}.ok{background:#efe;border:1px solid #070;padding:10px;border-radius:8px;color:#050}.err{background:#fee;border:1px solid #c00;padding:10px;border-radius:8px;color:#800}
-</style></head><body><main id="app">Carregando…</main>
-<script type="module" src="app.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F7F8F5">
+<title>EVOLVE</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23355B45'/%3E%3Cpath d='M16 7a9 9 0 1 1-9 9' fill='none' stroke='%23E8F0E9' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="estilo.css">
+<script>try{var t=localStorage.getItem('evolve-tema');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<main id="app"><div class="boot" role="status"><span class="spinner"></span>Carregando…</div></main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

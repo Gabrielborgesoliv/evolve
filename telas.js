@@ -1,129 +1,207 @@
 // Telas: só montam o HTML a partir do estado.
 import * as L from './logica.js';
 import { S, today } from './estado.js';
+import { icon } from './icones.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const br = s => s.split('-').reverse().join('/');
+const short = s => br(s).slice(0, 5);
+const fmt = (s, o) => L.toDate(s).toLocaleDateString('pt-BR', o);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export const SUGGESTED = ['Saúde','Estilo','Aprendizado','Cuidados pessoais','Fé'];
 export const sameName = (a, b) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');
 export const missingSuggested = () => SUGGESTED.filter(n => !S.data.categories.some(c => sameName(c.name, n)));
 
-export const errBox = () => (S.error ? `<p class="err" role="alert">${esc(S.error)}</p>` : '') + (S.notice ? `<p class="ok" role="status">${esc(S.notice)}</p>` : '');
+const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#355B45"/><path d="M16 7a9 9 0 1 1-9 9" fill="none" stroke="#E8F0E9" stroke-width="3.5" stroke-linecap="round"/></svg>';
+export const brand = `<span class="brand">${LOGO}EVOLVE</span>`;
+
+export const errBox = () => (S.error ? `<p class="err" role="alert">${icon('alert')}<span>${esc(S.error)}</span></p>` : '')
+  + (S.notice ? `<p class="ok" role="status">${icon('ok')}<span>${esc(S.notice)}</span></p>` : '');
+
+export const loadingView = () => `<div class="boot" role="status"><span class="spinner"></span>Carregando…</div><div class="skeleton"></div><div class="skeleton"></div>`;
 
 export function authView() {
-  return `<h1>EVOLVE</h1>${errBox()}` + (S.recovering
-    ? `<form data-f="newpass"><label>Nova senha<input name="password" type="password" minlength="8" required></label><button class="pri">Salvar senha</button></form>`
-    : `<form data-f="login"><label>E-mail<input name="email" type="email" value="${esc(S.email)}" required autocomplete="email"></label>
-       <label>Senha<input name="password" type="password" minlength="8" required autocomplete="current-password"></label>
-       <button class="pri" value="in">Entrar</button><button class="pri" value="up">Criar conta</button></form>
-       <p><button data-a="forgot">Esqueci a senha</button></p>`);
+  return `<div class="auth">${brand}${errBox()}` + (S.recovering
+    ? `<h1>Criar nova senha</h1><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="pri">Salvar senha</button></form>`
+    : `<h1>Um dia de cada vez</h1><p class="muted">Entre para ver seus objetivos.</p>
+       <form data-f="login" novalidate><label class="field"><span class="label">E-mail</span><input name="email" type="email" value="${esc(S.email)}" required autocomplete="email"></label>
+       <label class="field"><span class="label">Senha</span><input name="password" type="password" minlength="8" required autocomplete="current-password" placeholder="Pelo menos 8 caracteres"></label>
+       <button class="pri" value="in">Entrar</button><button class="btn soft" value="up">Criar conta</button></form>
+       <button class="btn text wide" data-a="forgot">Esqueci a senha</button>`) + '</div>';
 }
 
 const catName = i => i.period >= L.periodOf(i.scope, today())
   ? S.data.categories.find(c => c.id === i.category_id)?.name : i.category_name;
-function card(i, arrows, manage = true) {
-  const cur = L.periodOf(i.scope, today()), editable = manage && i.period >= cur;
-  const canCheck = i.period <= cur && (i.period === cur || S.data.prefs.editPast);
-  const kind = L.kindOf(i);
-  const meta = [catName(i), i.at_time && '🕒 ' + i.at_time, kind !== 'duration' && i.duration_min && i.duration_min + ' min',
-    i.days.length && i.days.map(d => DAYS[d]).join(', '), i.deadline && 'prazo ' + br(i.deadline),
-    i.deadline && !i.done && i.deadline < today() && 'ATRASADO',
-    i.scope === 'weekly' && i.period === cur && i.days.includes(new Date().getDay()) && 'PARA HOJE'].filter(Boolean).join(' · ');
-  const amount = kind === 'duration' ? `${i.done && !i.minutes ? i.duration_min : i.minutes}/${i.duration_min} min` : `${Math.min(i.count, i.target)}/${i.target}`;
-  const check = !canCheck ? '' : (kind === 'duration'
-    ? (i.done ? '' : `<input type="number" name="minutes" min="1" max="1440" inputmode="numeric" placeholder="minutos" aria-label="Minutos feitos" style="width:110px"><button data-a="time">Registrar tempo</button>`)
-    : `<button data-a="plus" ${i.done ? 'disabled' : ''}>✓ ${i.target > 1 ? 'Registrar' : 'Concluir'}</button>`)
-    + `<button data-a="minus" ${i.count ? '' : 'disabled'}>Desfazer</button>`;
-  return `<div class="card ${i.done ? 'done' : ''}" data-id="${i.id}" data-p="${i.period}" data-s="${i.scope}">
-    <b>${esc(i.title)}</b> <span>${amount}</span><br><small>${esc(meta)}</small>
-    ${i.description ? `<div>${esc(i.description)}</div>` : ''}
-    <div class="row">${check}
-    ${editable ? `<button data-a="edit">Editar</button><button data-a="del">Excluir</button>` : ''}
-    ${editable && arrows ? '<button data-a="up" aria-label="Subir">↑</button><button data-a="down" aria-label="Descer">↓</button>' : ''}</div></div>`;
+
+// Anel do botão de concluir: em quantidade, um arco por parte.
+function arc(i) {
+  if (i.done) return '';
+  const circle = (cls, len, off) => `<circle class="${cls}" cx="19" cy="19" r="17" pathLength="100" stroke-dasharray="${len} ${100 - len}" stroke-dashoffset="${-off}"/>`;
+  let out = '';
+  if (L.kindOf(i) === 'quantity' && i.target <= 12) {
+    const step = 100 / i.target;
+    for (let n = 0; n < i.target; n++) out += circle(n < i.count ? 'val' : '', step - 4, n * step);
+  } else out = circle('', 100, 0) + (i.frac > 0 ? circle('val', Math.round(i.frac * 100), 0) : '');
+  return `<svg class="arc" viewBox="0 0 38 38" aria-hidden="true">${out}</svg>`;
 }
+const menuItem = (a, ic, text, cls = '') => `<button data-a="${a}" class="${cls}">${icon(ic)}${text}</button>`;
+const menu = (title, items) => `<details class="menu"><summary class="icon-btn" aria-label="Opções de ${esc(title)}">${icon('more')}</summary><div>${items}</div></details>`;
+
+function card(i, arrows) {
+  const cur = L.periodOf(i.scope, today()), editable = i.period >= cur;
+  const canCheck = i.period <= cur && (i.period === cur || S.data.prefs.editPast);
+  const kind = L.kindOf(i), name = esc(i.title);
+  const chip = (ic, text, cls = '') => `<span class="${cls}">${ic ? icon(ic) : ''}${text}</span>`;
+  const amount = kind === 'duration' ? `${i.done && !i.minutes ? i.duration_min : i.minutes}/${i.duration_min} min`
+    : kind === 'quantity' ? `${Math.min(i.count, i.target)}/${i.target}` : '';
+  const meta = [amount && chip('', amount, 'amount'), i.at_time && chip('clock', esc(i.at_time)),
+    catName(i) && chip('tag', esc(catName(i))), kind !== 'duration' && i.duration_min && chip('timer', i.duration_min + ' min'),
+    i.days.length && chip('repeat', i.days.map(d => DAYS[d]).join(', ')),
+    i.deadline && chip('calendar', 'Prazo ' + short(i.deadline)),
+    i.deadline && !i.done && i.deadline < today() && chip('alert', 'Atrasado', 'late'),
+    i.scope === 'weekly' && i.period === cur && !i.done && i.days.includes(new Date().getDay()) && chip('', 'Para hoje', 'now')].filter(Boolean).join('');
+  const inner = i.done ? icon('check') : kind === 'duration' ? icon('timer') : '';
+  // Concluído: tocar de novo desmarca. Duração incompleta se registra em minutos.
+  const action = !canCheck ? '' : i.done ? 'minus' : kind === 'duration' ? '' : 'plus';
+  const label = action === 'minus' ? `Desmarcar ${name}` : kind === 'quantity' ? `Registrar uma vez: ${name}` : `Concluir ${name}`;
+  const check = action ? `<button class="check" data-a="${action}" aria-label="${label}">${arc(i)}${inner}</button>`
+    : `<span class="check">${arc(i)}${inner}<span class="sr">${i.done ? 'Concluído' : 'Pendente'}</span></span>`;
+  const undo = canCheck && !i.done && i.count ? `<button class="btn text" data-a="minus">${icon('undo')}Desfazer</button>` : '';
+  const time = canCheck && !i.done && kind === 'duration'
+    ? `<div class="timebox"><input type="number" name="minutes" min="1" max="1440" inputmode="numeric" placeholder="minutos" aria-label="Minutos feitos em ${name}"><button class="btn soft" data-a="time">Registrar</button></div>` : '';
+  const options = editable ? menu(i.title, menuItem('edit', 'edit', 'Editar') + (arrows ? menuItem('up', 'up', 'Mover para cima') + menuItem('down', 'down', 'Mover para baixo') : '') + menuItem('del', 'trash', 'Excluir', 'danger')) : '';
+  return `<article class="card goal ${i.done ? 'done' : ''}" data-id="${i.id}" data-p="${i.period}" data-s="${i.scope}">${check}
+    <div class="body"><b>${name}</b>${i.description ? `<p class="desc">${esc(i.description)}</p>` : ''}${meta ? `<div class="meta">${meta}</div>` : ''}${time}${undo}</div>${options}</article>`;
+}
+
 // Excluídos não aparecem nem contam; os registros continuam em Últimas atividades.
 export const listed = (scope, d) => L.itemsFor(S.data, scope, d).filter(i => !i.removed);
-const days = n => `${n} ${n === 1 ? 'dia' : 'dias'}`;
+export const visible = items => S.data.prefs.hideDone ? items.filter(i => !i.done) : items;
+
+const empty = (ic, title, text, button = '') => `<div class="empty">${icon(ic)}<b>${title}</b><p>${text}</p>${button}</div>`;
+const addButton = (scope, text, cls = 'pri') => `<button class="${cls === 'pri' ? 'pri' : 'btn ' + cls}" data-a="new" data-v="${scope}">${icon('plus')}${text}</button>`;
+// Lista, ou a explicação de por que ela está vazia.
+function goalList(items, scope, arrows, past) {
+  const shown = visible(items);
+  if (shown.length) return `<div class="list">${shown.map(i => card(i, arrows)).join('')}</div>`;
+  if (items.length) return empty('ok', 'Tudo concluído', 'Os concluídos estão escondidos nas suas preferências.');
+  const when = scope === 'daily' ? 'neste dia' : 'nesta semana';
+  return past ? empty('calendar', 'Nada registrado', `Não havia objetivos ${when}.`)
+    : empty('sprout', `Nenhum objetivo ${when}`, 'Comece pequeno. Um objetivo já é um bom começo.', addButton(scope, 'Adicionar objetivo', 'soft'));
+}
+const meter = (v, key, label) => `<span class="meter" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i data-anim="${key}" style="--v:${v}"></i></span>`;
+const summaryBar = (s, key) => s.total ? `<div class="summary"><p><span>${s.done} de ${s.total} concluídos</span><span>${s.pct}%</span></p>${meter(s.pct, key, 'Progresso')}</div>` : '';
+
 function streakCard() {
   const s = L.streak(S.data, today());
-  return `<div class="card"><b>Sequência: ${days(s.current)}</b><br><small>Recorde: ${days(s.best)}. Conta os dias com todos os objetivos diários concluídos.</small></div>`;
+  return `<div class="streak">${icon('flame')}<div><span>Sequência: <b>${plural(s.current, 'dia', 'dias')}</b></span><small>Recorde: ${plural(s.best, 'dia', 'dias')}. Conta os dias com todos os diários concluídos.</small></div></div>`;
 }
-export const visible = items => S.data.prefs.hideDone ? items.filter(i => !i.done) : items;
-const bar = s => s.total ? `<p>${s.done} de ${s.total} concluídos · ${s.pct}%</p><progress max="100" value="${s.pct}"></progress>` : `<p>Nenhum objetivo.</p>`;
 
 export function home() {
-  const t = today(), d = listed('daily', t), w = listed('weekly', t);
-  return `<h2>${S.data.prefs.name ? 'Olá, ' + esc(S.data.prefs.name) : 'EVOLVE'}</h2><p>${esc(new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }))}</p>
-    <div class="row"><button data-a="new" data-v="daily">+ Objetivo diário</button><button data-a="new" data-v="weekly">+ Objetivo semanal</button></div>
-    ${streakCard()}<h3>Hoje</h3>${bar(L.summary(d))}${visible(d).map(i => card(i)).join('')}
-    <h3>Esta semana</h3>${bar(L.summary(w))}${visible(w).map(i => card(i)).join('')}`;
+  const t = today(), d = listed('daily', t), w = listed('weekly', t), s = L.summary(d), ws = L.summary(w);
+  const h = new Date().getHours(), hello = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const pct = s.pct ?? 0;
+  const ring = `<div class="ring" role="img" aria-label="Progresso de hoje: ${pct}%"><svg viewBox="0 0 112 112"><circle cx="56" cy="56" r="50"/><circle class="val ${pct ? '' : 'zero'}" data-anim="hoje" style="--v:${pct}" cx="56" cy="56" r="50" pathLength="100"/></svg><b>${pct}%</b></div>`;
+  const info = s.total ? `<p class="sr">${s.done} de ${s.total} concluídos · ${s.pct}%</p><div class="stats"><div><b>${s.total}</b><span>objetivos</span></div><div><b>${s.done}</b><span>feitos</span></div><div><b>${s.total - s.done}</b><span>pendentes</span></div></div>`
+    : '<p class="muted">Ainda não há objetivos para hoje.</p>';
+  return `<header class="head"><div>${brand}<h2>${hello}${S.data.prefs.name ? ', ' + esc(S.data.prefs.name) : ''}</h2><p class="date">${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div></header>
+    <section class="hero">${ring}<div><h3>Hoje</h3>${info}</div></section>${streakCard()}
+    <div class="actions">${addButton('daily', 'Objetivo diário')}${addButton('weekly', 'Objetivo semanal', 'soft')}</div>
+    <h3>Objetivos de hoje</h3>${goalList(d, 'daily', false, false)}
+    <h3>Esta semana</h3>${summaryBar(ws, 'semana')}${goalList(w, 'weekly', false, false)}`;
 }
+
 export function list(scope) {
-  const period = L.periodOf(scope, S.date), items = listed(scope, S.date);
-  const label = scope === 'daily' ? br(period) : `${br(period)} a ${br(L.addDays(period, 6))}`;
-  const past = period < L.periodOf(scope, today());
-  return `<h2>${scope === 'daily' ? 'Objetivos diários' : 'Objetivos semanais'}</h2>
-    <div class="row"><button data-a="move" data-v="-1">◀</button><b>${label}</b><button data-a="move" data-v="1">▶</button><button data-a="today">Hoje</button></div>
-    <label>Ir para a data<input type="date" data-c="date" value="${S.date}"></label>
-    ${past ? '<p><small>Período passado: só consulta' + (S.data.prefs.editPast ? ' e marcação' : '') + '.</small></p>' : `<button class="pri" data-a="new" data-v="${scope}">+ Novo objetivo</button>`}
-    ${bar(L.summary(items))}${visible(items).map(i => card(i, true)).join('')}
-    ${period > L.periodOf(scope, today()) ? '<p><small>Período futuro: a marcação abre quando ele chegar.</small></p>' : ''}
-    ${scope === 'daily' && !past ? otherDays(period) : ''}
-    ${scope === 'weekly' && !past ? '<button data-a="copy">Copiar objetivos da semana anterior</button>' : ''}`;
+  const daily = scope === 'daily', t = today(), cur = L.periodOf(scope, t);
+  const period = L.periodOf(scope, S.date), items = listed(scope, S.date), past = period < cur, end = L.addDays(period, 6);
+  const rel = daily ? { [L.addDays(t, -1)]: 'Ontem', [t]: 'Hoje', [L.addDays(t, 1)]: 'Amanhã' }[period]
+    : { [L.addDays(cur, -7)]: 'Semana passada', [cur]: 'Esta semana', [L.addDays(cur, 7)]: 'Próxima semana' }[period];
+  const title = daily ? rel || fmt(period, { weekday: 'long' }).replace(/^./, c => c.toUpperCase()) : rel || 'Semana';
+  const range = daily ? fmt(period, { day: 'numeric', month: 'long', year: 'numeric' }) : `${br(period)} a ${br(end)}`;
+  const step = daily ? 'dia' : 'semana';
+  return `<header class="head"><h2>${daily ? 'Objetivos diários' : 'Objetivos semanais'}</h2>${period !== cur ? `<button class="btn soft" data-a="today">${daily ? 'Hoje' : 'Atual'}</button>` : ''}</header>
+    <div class="period"><button class="icon-btn" data-a="move" data-v="-1" aria-label="${daily ? 'Dia' : 'Semana'} anterior">${icon('left')}</button>
+      <div class="when"><b>${title}</b><small>${icon('calendar')}${range}</small><input type="date" data-c="date" value="${S.date}" aria-label="Escolher ${step}"></div>
+      <button class="icon-btn" data-a="move" data-v="1" aria-label="Próximo período">${icon('right')}</button></div>
+    ${past ? `<p class="note">${icon('clock')}Período passado: só consulta${S.data.prefs.editPast ? ' e marcação' : ''}.</p><div class="actions"></div>` : ''}
+    ${period > cur ? `<p class="note">${icon('clock')}Período futuro: a marcação abre quando ele chegar.</p><div class="actions"></div>` : ''}
+    ${summaryBar(L.summary(items), scope + period)}${goalList(items, scope, true, past)}
+    ${past ? '' : `<div class="actions">${addButton(scope, 'Novo objetivo')}${daily ? '' : `<button class="btn" data-a="copy">${icon('copy')}Copiar semana anterior</button>`}</div>`}
+    ${daily && !past ? otherDays(period) : ''}`;
 }
 function otherDays(day) {
   const items = L.otherDays(S.data, day);
-  return items.length ? `<h3>Repetem em outros dias</h3>${items.map(i => `<div class="card" data-id="${i.id}" data-p="${day}" data-s="daily" data-o="1">
-    <b>${esc(i.title)}</b><br><small>${i.days.map(d => DAYS[d]).join(', ')}</small>
-    <div class="row"><button data-a="edit">Editar</button><button data-a="del">Excluir</button></div></div>`).join('')}` : '';
-}
-export function progress() {
-  const t = today();
-  const last7 = [...Array(7)].map((_, k) => L.addDays(t, -k)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'daily', d)) }));
-  const weeks = [...Array(6)].map((_, k) => L.addDays(L.weekStart(t), -7 * k)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'weekly', d)) }));
-  const line = (label, pct, extra = '') => `<div class="card">${label}: <b>${pct == null ? '—' : pct + '%'}</b> ${extra}<progress max="100" value="${pct || 0}"></progress></div>`;
-  const hist = [...S.data.checkins].sort((a, b) => a.done_at < b.done_at ? 1 : -1).slice(0, 30).map(c => {
-    const i = L.itemsFor(S.data, S.data.goals.find(g => g.id === c.goal_id).scope, c.period).find(i => i.id === c.goal_id);
-    return `<li>${new Date(c.done_at).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' })} — ${esc(i?.title)} (${c.minutes ? c.minutes + ' min' : c.n + '/' + i?.target}, ref. ${br(c.period)})</li>`;
-  }).join('');
-  return `<h2>Progresso</h2>${streakCard()}<h3>Últimos 7 dias</h3>${last7.map(x => line(br(x.d), x.s.pct, (x.s.total ? `(${x.s.done} feitos, ${x.s.total - x.s.done} pendentes)` : '') + ` <button data-a="open" data-v="${x.d}">Ver dia</button>`)).join('')}
-    <h3>Semanas</h3>${weeks.map(x => line('Semana de ' + br(x.d), x.s.pct, (x.s.total ? `(${x.s.done} feitos, ${x.s.total - x.s.done} pendentes)` : '') + ` <button data-a="week" data-v="${x.d}">Ver semana</button>`)).join('')}
-    <h3>Meses (média dos diários)</h3>${L.monthly(S.data, t).map(m => line(m.month.split('-').reverse().join('/'), m.pct, m.pct == null && m.weekly == null ? '' : `(${m.done} feitos, ${m.pending} pendentes · semanais: ${m.weekly == null ? '—' : m.weekly + '%'})`)).join('')}
-    <h3>Últimas atividades</h3><ul>${hist || '<li>Nada ainda.</li>'}</ul>`;
-}
-export function settings() {
-  const p = S.data.prefs;
-  return `<h2>Ajustes</h2><h3>Categorias</h3>
-    ${S.data.categories.map(c => `<div class="card row" data-id="${c.id}"><span style="flex:1">${esc(c.name)}</span><button data-a="rencat">Renomear</button><button data-a="delcat">Excluir</button></div>`).join('')}
-    <form data-f="cat"><label>Nova categoria<input name="name" maxlength="40" required></label><button class="pri">Adicionar</button></form>
-    ${missingSuggested().length ? '<button data-a="suggest">Adicionar categorias sugeridas</button>' : ''}
-    <h3>Preferências</h3><form data-f="prefs"><label>Seu nome<input name="name" maxlength="40" value="${esc(p.name)}"></label>
-    <label><input type="checkbox" name="hideDone" ${p.hideDone ? 'checked' : ''}> Esconder concluídos</label>
-    <label><input type="checkbox" name="editPast" ${p.editPast ? 'checked' : ''}> Permitir marcar dias e semanas passados</label>
-    <p id="prefs-status" role="status"><small>Salvo automaticamente.</small></p></form>
-    <h3>Conta</h3><p>${esc(S.user.email)}</p>
-    <form data-f="newpass"><label>Nova senha<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="pri">Trocar senha</button></form>
-    <p><button data-a="logout">Sair da conta</button></p>
-    <p><button data-a="delaccount">Excluir minha conta</button></p>`;
-}
-export function goalForm() {
-  const f = S.form, w = f.scope === 'weekly';
-  const inp = (label, name, type, value, extra = '') => `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
-  return `<h2>${f.id ? 'Editar' : 'Novo'} objetivo ${w ? 'semanal' : 'diário'}</h2>
-    <p><small>${f.id ? 'Vale' : 'Começa'} ${w ? 'na semana de' : 'em'} ${br(f.period)}.</small></p><form data-f="goal">${inp('Nome', 'title', 'text', f.title, 'maxlength="120" required')}
-    <label>Descrição<textarea name="description" maxlength="1000">${esc(f.description)}</textarea></label>
-    <label>Categoria<select name="category_id"><option value="">Sem categoria</option>${S.data.categories.map(c => `<option value="${c.id}" ${c.id === f.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-    <label>Tipo<select name="kind" data-c="kind">${[['simple','Simples (feito ou não)'],['quantity','Quantidade (várias vezes)'],['duration','Duração (tempo)']]
-      .map(([k, n]) => `<option value="${k}" ${k === f.kind ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <div data-k="quantity" ${f.kind === 'quantity' ? '' : 'hidden'}>${inp('Quantas vezes', 'target', 'number', f.target > 1 ? f.target : 2, 'min="2" max="100" inputmode="numeric"')}</div>
-    <div data-k="duration" ${f.kind === 'duration' ? '' : 'hidden'}>${inp('Duração em minutos', 'duration_min', 'number', f.duration_min || 60, 'min="1" max="1440" inputmode="numeric"')}</div>
-    ${inp('Horário (opcional)', 'at_time', 'time', f.at_time)}
-    <label><input type="checkbox" name="repeats" ${f.repeats ? 'checked' : ''}> Repetir ${w ? 'toda semana' : 'nos próximos dias'}</label>
-    <p>${w ? 'Dias específicos (opcional)' : 'Em quais dias repetir (nenhum marcado = todos)'}</p>
-    <div class="row">${DAYS.map((d, k) => `<label><input type="checkbox" name="days" value="${k}" ${f.days.includes(k) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
-    ${w ? inp('Prazo (opcional, dentro da semana)', 'deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`) : ''}
-    ${f.id ? '<p><small>A mudança vale deste período em diante. O histórico não muda.</small></p>' : ''}
-    <button class="pri">Salvar</button></form><button data-a="cancel">Cancelar</button>`;
+  return items.length ? `<h3>Repetem em outros dias</h3><div class="list">${items.map(i => `<article class="card goal" data-id="${i.id}" data-p="${day}" data-s="daily" data-o="1">
+    <div class="body"><b>${esc(i.title)}</b><div class="meta"><span>${icon('repeat')}${i.days.map(d => DAYS[d]).join(', ')}</span></div></div>
+    ${menu(i.title, menuItem('edit', 'edit', 'Editar') + menuItem('del', 'trash', 'Excluir', 'danger'))}</article>`).join('')}</div>` : '';
 }
 
+const column = (pct, label, key, attrs, aria) => `<${attrs ? 'button ' + attrs : 'div'} class="col" aria-label="${aria}"><span class="v">${pct == null ? '—' : pct + '%'}</span><span class="track"><i data-anim="${key}" style="--v:${pct || 0}"></i></span><span class="l">${label}</span></${attrs ? 'button' : 'div'}>`;
+
+export function progress() {
+  const t = today();
+  const head = '<header class="head"><h2>Progresso</h2></header>';
+  if (!S.data.goals.length) return head + empty('sprout', 'Seu histórico começa aqui', 'Os gráficos vão sendo construídos conforme você usa o EVOLVE.', addButton('daily', 'Criar primeiro objetivo', 'soft'));
+  const last7 = [...Array(7)].map((_, k) => L.addDays(t, k - 6)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'daily', d)) }));
+  const now = last7[6].s;
+  const weeks = [...Array(6)].map((_, k) => L.addDays(L.weekStart(t), -7 * k)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'weekly', d)) }))
+    .filter((x, k) => k === 0 || x.s.total);
+  const months = L.monthly(S.data, t).filter(m => m.pct != null || m.weekly != null).reverse();
+  const counts = s => s.total ? `${plural(s.done, 'feito', 'feitos')}, ${plural(s.total - s.done, 'pendente', 'pendentes')}` : 'Sem objetivos';
+  const titles = {};
+  const hist = [...S.data.checkins].sort((a, b) => a.done_at < b.done_at ? 1 : -1).slice(0, 30).map(c => {
+    const scope = S.data.goals.find(g => g.id === c.goal_id)?.scope;
+    const i = (titles[scope + c.period] ||= L.itemsFor(S.data, scope, c.period)).find(i => i.id === c.goal_id);
+    return `<li>${icon('ok')}<div><b>${esc(i?.title)}</b><br><small>${c.minutes ? c.minutes + ' min' : i?.target > 1 ? c.n + ' de ' + i.target : 'Concluído'}, referente a ${br(c.period)}. Marcado em ${new Date(c.done_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></div></li>`;
+  }).join('');
+  return `${head}${streakCard()}
+    <h3>Últimos 7 dias</h3><section class="panel"><div class="chart">${last7.map(x => column(x.s.pct, DAYS[L.toDate(x.d).getDay()], 'd' + x.d, `data-a="open" data-v="${x.d}"`, `Ver dia ${br(x.d)}: ${counts(x.s)}`)).join('')}</div>
+      <p class="muted" style="margin-top:12px">Hoje: ${counts(now)}. Toque em uma barra para ver o dia.</p></section>
+    <h3>Semanas</h3><div class="list">${weeks.map(x => `<button class="row-link" data-a="week" data-v="${x.d}" aria-label="Ver semana de ${br(x.d)}: ${counts(x.s)}"><span class="top"><span>Semana de ${short(x.d)}</span><span>${x.s.pct == null ? '—' : x.s.pct + '%'}${icon('right')}</span></span>${meter(x.s.pct || 0, 'w' + x.d, 'Semana')}<small>${counts(x.s)}</small></button>`).join('')}</div>
+    <h3>Evolução por mês</h3><section class="panel">${months.length ? `<ul class="months">${months.map(m => `<li><div class="top"><span>${fmt(m.month + '-01', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase())}</span><span>${m.pct == null ? '—' : m.pct + '%'}</span></div>${meter(m.pct || 0, 'm' + m.month, 'Média diária')}<small>${m.done} feitos, ${m.pending} pendentes nos diários. Semanais: ${m.weekly == null ? '—' : m.weekly + '%'}</small></li>`).join('')}</ul>` : '<p class="muted">Os meses aparecem aqui conforme você usar o app.</p>'}</section>
+    <h3>Últimas atividades</h3>${hist ? `<ul class="list activity">${hist}</ul>` : empty('ok', 'Nada concluído ainda', 'Cada conclusão aparece aqui.')}`;
+}
+
+const toggle = (name, text, on) => `<label class="switch"><span>${text}</span><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
+const seg = (name, options, value, attrs = '') => `<div class="seg" role="radiogroup">${options.map(([v, n]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${attrs}>${n}</label>`).join('')}</div>`;
+
+export function settings() {
+  const p = S.data.prefs;
+  return `<header class="head"><h2>Ajustes</h2></header>
+    <h3>Categorias</h3><section class="group">
+      ${S.data.categories.map(c => `<div class="card row-item" data-id="${c.id}">${icon('tag')}<span>${esc(c.name)}</span><button class="icon-btn" data-a="rencat" aria-label="Renomear ${esc(c.name)}">${icon('edit')}</button><button class="icon-btn danger" data-a="delcat" aria-label="Excluir ${esc(c.name)}">${icon('trash')}</button></div>`).join('') || '<p class="muted" style="padding-top:12px">Você ainda não tem categorias.</p>'}
+      <form data-f="cat" class="inline" novalidate><label><span class="sr">Nova categoria</span><input name="name" maxlength="40" required placeholder="Nova categoria"></label><button class="pri">Adicionar</button></form>
+      ${missingSuggested().length ? '<button class="btn text" data-a="suggest">Adicionar categorias sugeridas</button>' : ''}</section>
+    <h3>Preferências</h3><form data-f="prefs" class="group" novalidate>
+      <label class="field"><span class="label">Seu nome</span><input name="name" maxlength="40" value="${esc(p.name)}" autocomplete="nickname"></label>
+      ${toggle('hideDone', 'Esconder objetivos concluídos', p.hideDone)}${toggle('editPast', 'Permitir marcar dias e semanas passados', p.editPast)}
+      <span class="label">Aparência</span>${seg('theme', [['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Escura']], p.theme || 'auto')}
+      <p id="prefs-status" class="muted" role="status" style="margin-top:12px">Salvo automaticamente.</p></form>
+    <h3>Conta</h3><section class="group">
+      <div class="row-item">${icon('user')}<span>${esc(S.user.email)}</span></div>
+      <details class="more"><summary>${icon('key')}Trocar senha</summary><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label><button class="pri wide">Salvar nova senha</button></form></details>
+      <button class="btn wide" data-a="logout">${icon('logout')}Sair da conta</button>
+      <button class="btn text danger wide" data-a="delaccount">Excluir minha conta</button></section>`;
+}
+
+export function goalForm() {
+  const f = S.form, w = f.scope === 'weekly';
+  const field = (label, html) => `<label class="field"><span class="label">${label}</span>${html}</label>`;
+  const inp = (name, type, value, extra = '') => `<input name="${name}" type="${type}" value="${esc(value)}" ${extra}>`;
+  return `<div class="sheet"><header class="head"><div><h2>${f.id ? 'Editar' : 'Novo'} objetivo ${w ? 'semanal' : 'diário'}</h2>
+    <p class="muted">${f.id ? 'Vale' : 'Começa'} ${w ? 'na semana de' : 'em'} ${br(f.period)}.${f.id ? ' O histórico anterior não muda.' : ''}</p></div></header>
+    <form data-f="goal" novalidate>
+    ${field('Nome', inp('title', 'text', f.title, `maxlength="120" required placeholder="${w ? 'Ex.: correr no parque' : 'Ex.: ler antes de dormir'}"`))}
+    <div class="group-field"><span class="label">Tipo</span>${seg('kind', [['simple', 'Simples'], ['quantity', 'Quantidade'], ['duration', 'Duração']], f.kind, 'data-c="kind"')}</div>
+    <div data-k="quantity" ${f.kind === 'quantity' ? '' : 'hidden'}>${field('Quantas vezes', inp('target', 'number', f.target > 1 ? f.target : 2, 'min="2" max="100" inputmode="numeric"'))}</div>
+    <div data-k="duration" ${f.kind === 'duration' ? '' : 'hidden'}>${field('Duração em minutos', inp('duration_min', 'number', f.duration_min || 60, 'min="1" max="1440" inputmode="numeric"'))}</div>
+    ${field('Categoria', `<select name="category_id"><option value="">Sem categoria</option>${S.data.categories.map(c => `<option value="${c.id}" ${c.id === f.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`)}
+    ${field('Horário (opcional)', inp('at_time', 'time', f.at_time))}
+    ${field('Descrição (opcional)', `<textarea name="description" maxlength="1000">${esc(f.description)}</textarea>`)}
+    <div class="group-field">${toggle('repeats', `Repetir ${w ? 'toda semana' : 'nos próximos dias'}`, f.repeats)}
+    <span class="label">${w ? 'Dias específicos (opcional)' : 'Repetir só nestes dias (nenhum = todos)'}</span>
+    <div class="days">${DAYS.map((d, k) => `<label><input type="checkbox" name="days" value="${k}" ${f.days.includes(k) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>
+    ${w ? field('Prazo (opcional, dentro da semana)', inp('deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`)) : ''}
+    <div class="form-actions"><button type="button" class="btn" data-a="cancel">Cancelar</button><button class="pri">Salvar</button></div></form></div>`;
+}
