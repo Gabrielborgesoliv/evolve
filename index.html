@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F7F8F5">
+<meta name="color-scheme" content="light dark">
 <title>EVOLVE</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23355B45'/%3E%3Cpath d='M16 7a9 9 0 1 1-9 9' fill='none' stroke='%23E8F0E9' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,7 +19,13 @@ addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); windo
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="estilo.css">
-<script>try{var t=localStorage.getItem('evolve-tema');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>
+try{var t=localStorage.getItem('evolve-tema');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}
+// Barras do celular com a mesma cor do app, inclusive antes de entrar.
+function paintBars(){var r=document.documentElement,s=getComputedStyle(r);var bg=s.getPropertyValue('--bg').trim();if(!bg)return;
+  document.querySelector('meta[name=theme-color]').content=bg;document.querySelector('meta[name=color-scheme]').content=r.dataset.theme||'light dark'}
+paintBars();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paintBars);addEventListener('load',paintBars);
+</script>
 </head>
 <body>
 <main id="app"><div class="boot" role="status"><span class="spinner"></span>Carregando…</div></main>

@@ -6,6 +6,7 @@ import { S, today } from './estado.js';
 import { ask } from './janela.js';
 import { icon } from './icones.js';
 import * as PWA from './pwa.js';
+import * as R from './lembretes.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
@@ -28,6 +29,7 @@ function render() {
       .map(([p, n]) => `<button data-a="nav" data-v="${p}" class="${S.page === p ? 'on' : ''}" ${S.page === p ? 'aria-current="page"' : ''}>${icon(p)}${n}</button>`).join('')}</nav>`;
   }
   animate();
+  if (view === 'settings') R.refresh().then(updateReminders, () => {});
   clearTimeout(noticeTimer);
   if (S.notice) noticeTimer = setTimeout(() => { S.notice = ''; $app.querySelector('.ok')?.remove(); }, 5000);
 }
@@ -47,9 +49,10 @@ function applyTheme() {
   const theme = S.data.prefs.theme || 'auto', root = document.documentElement;
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
   try { localStorage.setItem('evolve-tema', theme); } catch {}
-  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
-  document.querySelector('meta[name=theme-color]').content = bg;
+  paintBars();
 }
+// Barras do celular acompanham o tema do app (definido no index.html).
+const paintBars = () => window.paintBars?.();
 
 // Atualiza só as tabelas pedidas. Respostas antigas não sobrescrevem as novas.
 async function load(tables = D.ALL) {
@@ -85,6 +88,12 @@ const checkin = (i, extra = {}) => act(() => q(D.sb.from('checkins').insert({ go
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
 function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.error = S.notice = ''; scrollTo(0, 0); }
 const actions = {
+  month: v => { const d = L.toDate((S.month || today().slice(0, 7)) + '-01'); d.setMonth(d.getMonth() + Number(v)); S.month = L.iso(d).slice(0, 7); },
+  remind: () => { const time = document.getElementById('remind-time').value;
+    if (!time) { S.error = 'Escolha o horário do lembrete.'; render(); return; }
+    act(async () => { await R.enable(S.user.id, time); S.notice = 'Lembretes ligados.'; }, async () => {}); },
+  remindoff: () => act(async () => { await R.disable(); S.notice = 'Lembretes desligados neste aparelho.'; }, async () => {}),
+  remindtest: () => act(async () => { await R.test(); S.notice = 'Teste enviado. A notificação chega em alguns segundos.'; }, async () => {}),
   nav: v => { if (v !== S.page || S.form) go(v, today()); else { S.date = today(); S.error = S.notice = ''; } },
   move: v => S.date = L.addDays(S.date, Number(v) * (S.page === 'weekly' ? 7 : 1)),
   today: () => S.date = today(),
@@ -117,12 +126,12 @@ const actions = {
       S.notice = 'Objetivos copiados.';
     }, goalTables);
   },
-  logout: () => act(async () => { const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
+  logout: () => act(async () => { await R.disable().catch(() => {}); const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
   delaccount: async () => {
     const typed = await ask({ title: 'Excluir sua conta?', text: 'Isto apaga a conta e TODOS os dados, sem volta. Para confirmar, digite EXCLUIR.', ok: 'Excluir conta', danger: true, input: { label: 'Digite EXCLUIR' } });
     if (typed === null) return;
     if (typed.trim().toUpperCase() !== 'EXCLUIR') { S.error = 'Conta não excluída: a palavra não confere.'; render(); return; }
-    act(async () => { await q(D.sb.rpc('delete_account')); await D.sb.auth.signOut({ scope: 'local' }); clearUser(); S.notice = 'Conta excluída.'; });
+    act(async () => { await R.disable().catch(() => {}); await q(D.sb.rpc('delete_account')); await D.sb.auth.signOut({ scope: 'local' }); clearUser(); S.notice = 'Conta excluída.'; });
   },
   forgot: async () => {
     const typed = await ask({ title: 'Recuperar senha', text: 'Enviaremos um link para o seu e-mail.', ok: 'Enviar link', input: { type: 'email', value: $app.querySelector('[name=email]')?.value, label: 'Seu e-mail' } });
@@ -148,7 +157,7 @@ $app.addEventListener('click', e => {
   pressed = name === 'nav' ? null : b;
   actions[name](b.dataset.v, item, el?.dataset.id, el);
   // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
-  if (!busy && ['nav', 'move', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
+  if (!busy && ['nav', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
 // Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
 document.addEventListener('click', e => {
@@ -254,6 +263,11 @@ setInterval(refresh, 5 * 60000);
 setInterval(() => { if (today() !== rendered) refresh(); }, 60000);
 
 // Atualiza só o bloco de instalação, sem apagar o que foi digitado em Ajustes.
+function updateReminders() {
+  const el = document.getElementById('app-lembretes');
+  // Não redesenha enquanto a pessoa escolhe o horário.
+  if (el && !el.contains(document.activeElement)) el.innerHTML = T.remindersBlock();
+}
 function updateInstall() { const el = document.getElementById('app-install'); if (el) el.innerHTML = T.installBlock(); }
 PWA.register(updateInstall);
 // Voltou a internet: busca os dados.

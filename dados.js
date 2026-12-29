@@ -41,6 +41,7 @@ export const friendly = e => {
   const m = e.message || String(e);
   const map = [
     [/Failed to fetch|NetworkError|Load failed/i, 'Sem conexão. Nada foi salvo; tente de novo.'],
+    [/push_subscriptions/i, 'Falta atualizar o banco: rode o arquivo atualizacao-2.sql no Supabase.'],
     [/minutes|swap_goals|delete_account|schema cache/i, 'Falta atualizar o banco: rode o arquivo atualizacao-1.sql no Supabase.'],
     [/Invalid login/i, 'E-mail ou senha incorretos.'],
     [/already registered/i, 'Este e-mail já tem conta. Toque em Entrar.'],

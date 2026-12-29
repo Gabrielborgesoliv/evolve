@@ -90,3 +90,20 @@ export function monthly(data, today, months = 6) {
   }
   return out;
 }
+// Cor do dia no calendário: tudo feito, parte feita ou nada. Sem objetivo não tem cor.
+export function dayStatus(data, date) {
+  const s = summary(itemsFor(data, 'daily', date));
+  return !s.total ? null : s.done === s.total ? 'full' : s.pct > 0 ? 'part' : 'zero';
+}
+// Semana atual contra os mesmos dias da semana anterior.
+export function weekReview(data, today) {
+  const start = weekStart(today), days = [];
+  for (let d = start; d <= today; d = addDays(d, 1)) days.push(d);
+  const measure = list => {
+    const rows = list.map(date => ({ date, ...summary(itemsFor(data, 'daily', date)) })).filter(r => r.total);
+    return { pct: rows.length ? Math.round(rows.reduce((a, r) => a + r.pct, 0) / rows.length) : null,
+      done: rows.reduce((a, r) => a + r.done, 0), perfect: rows.filter(r => r.done === r.total).length,
+      best: rows.reduce((b, r) => r.pct > (b?.pct ?? 0) ? r : b, null) };
+  };
+  return { now: measure(days), before: measure(days.map(d => addDays(d, -7))), weekly: summary(itemsFor(data, 'weekly', today)) };
+}

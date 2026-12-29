@@ -277,3 +277,21 @@ dialog .form-actions{margin-top:20px}
   .ok{bottom:24px;left:248px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important}.spinner,button.loading::after{animation-duration:1.5s!important;animation-iteration-count:infinite!important}}
+
+/* Resumo da semana e calendário */
+.compare{margin-top:14px;font-weight:600}
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin:-6px 0 8px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}
+.dow{font-size:.72rem;color:var(--muted);font-weight:600}
+.day{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;min-width:0;border-radius:var(--r-s);background:var(--surface-2);font-size:.82rem;font-weight:600;font-style:normal;line-height:1.1;font-variant-numeric:tabular-nums}
+.day .i{width:12px;height:12px;stroke-width:3}
+.day.full{background:#2F7D4F;color:#fff}
+.day.part{background:#F2C94C;color:#2B2200}
+.day.zero{background:#B94747;color:#fff}
+.day.today{outline:2px solid var(--text);outline-offset:-2px}
+.day.future{background:none;color:var(--muted);font-weight:400}
+.legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:14px;font-size:.78rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend .day{width:20px;min-height:20px;border-radius:6px}
+.group>.field{margin-top:8px}
+.group>.field+.pri{margin-top:12px}

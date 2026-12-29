@@ -3,6 +3,7 @@ import * as L from './logica.js';
 import { S, today } from './estado.js';
 import { icon } from './icones.js';
 import { installed, canInstall } from './pwa.js';
+import { state as reminders } from './lembretes.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -132,6 +133,44 @@ function otherDays(day) {
 
 const column = (pct, label, key, attrs, aria) => `<${attrs ? 'button ' + attrs : 'div'} class="col" aria-label="${aria}"><span class="v">${pct == null ? '—' : pct + '%'}</span><span class="track"><i data-anim="${key}" style="--v:${pct || 0}"></i></span><span class="l">${label}</span></${attrs ? 'button' : 'div'}>`;
 
+function weekCard() {
+  const { now, before, weekly } = L.weekReview(S.data, today());
+  if (now.pct == null && !weekly.total) return '';
+  const diff = now.pct != null && before.pct != null ? now.pct - before.pct : null;
+  const compare = diff == null ? 'Sem semana anterior para comparar.' : diff === 0 ? 'Igual aos mesmos dias da semana passada.'
+    : `${Math.abs(diff)} pontos ${diff > 0 ? 'acima' : 'abaixo'} dos mesmos dias da semana passada.`;
+  const stat = (v, label) => `<div><b>${v}</b><span>${label}</span></div>`;
+  return `<h3>Resumo da semana</h3><section class="panel"><div class="stats">${stat(now.pct == null ? '—' : now.pct + '%', 'média dos diários')}${stat(now.done, now.done === 1 ? 'conclusão' : 'conclusões')}${stat(now.perfect, now.perfect === 1 ? 'dia completo' : 'dias completos')}</div>
+    <p class="compare">${compare}</p><p class="muted">${now.best ? `Melhor dia: ${fmt(now.best.date, { weekday: 'long' })} (${now.best.pct}%).` : 'Ainda não há um melhor dia.'}${weekly.total ? ` Semanais: ${weekly.done} de ${weekly.total}.` : ''}</p></section>`;
+}
+const STATUS = { full: ['ok', 'tudo concluído'], part: ['half', 'concluído em parte'], zero: ['x', 'nada concluído'] };
+function calendar() {
+  const t = today(), month = S.month || t.slice(0, 7), first = month + '-01';
+  const blanks = (L.toDate(first).getDay() + 6) % 7;
+  let cells = '<span></span>'.repeat(blanks);
+  for (let d = first; d.startsWith(month); d = L.addDays(d, 1)) {
+    const n = Number(d.slice(8)), isToday = d === t ? ' today' : '';
+    if (d > t) { cells += `<span class="day future">${n}</span>`; continue; }
+    let status = L.dayStatus(S.data, d);
+    if (d === t && status === 'zero') status = null; // o dia ainda não acabou
+    const [mark, text] = STATUS[status] || [null, d === t ? 'em andamento' : 'sem objetivos'];
+    cells += `<button class="day ${status || ''}${isToday}" data-a="open" data-v="${d}" aria-label="${br(d)}: ${text}">${n}${mark ? icon(mark) : ''}</button>`;
+  }
+  const title = fmt(first, { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase());
+  return `<h3>Calendário</h3><section class="panel cal"><div class="cal-head"><button class="icon-btn" data-a="month" data-v="-1" aria-label="Mês anterior">${icon('left')}</button><b>${title}</b><button class="icon-btn" data-a="month" data-v="1" aria-label="Próximo mês" ${month >= t.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button></div>
+    <div class="cal-grid">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(d => `<span class="dow" aria-hidden="true">${d}</span>`).join('')}${cells}</div>
+    <p class="legend">${Object.entries(STATUS).map(([k, [mark, text]]) => `<span><i class="day ${k}">${icon(mark)}</i>${text.replace(/^./, c => c.toUpperCase())}</span>`).join('')}</p></section>`;
+}
+
+export function remindersBlock() {
+  if (!reminders.supported) return '<p class="muted" style="padding-top:12px">Este navegador não permite lembretes.</p>';
+  if (reminders.denied) return '<p class="muted" style="padding-top:12px">As notificações estão bloqueadas. Libere nas configurações do Android, em Apps, EVOLVE (ou Chrome), Notificações.</p>';
+  return `<p class="muted" style="padding-top:12px">${reminders.on ? `Ligados: aviso às ${reminders.time} se faltar algum objetivo do dia.` : 'Receba um aviso se ainda faltar algum objetivo do dia.'}</p>
+    <label class="field"><span class="label">Horário</span><input type="time" id="remind-time" value="${reminders.time}"></label>
+    <button class="pri wide" data-a="remind">${reminders.on ? 'Salvar horário' : 'Ativar lembretes'}</button>
+    ${reminders.on ? '<button class="btn wide" data-a="remindtest">Enviar notificação de teste</button><button class="btn text wide" data-a="remindoff">Desativar neste aparelho</button>' : ''}`;
+}
+
 export function progress() {
   const t = today();
   const head = '<header class="head"><h2>Progresso</h2></header>';
@@ -148,7 +187,7 @@ export function progress() {
     const i = (titles[scope + c.period] ||= L.itemsFor(S.data, scope, c.period)).find(i => i.id === c.goal_id);
     return `<li>${icon('ok')}<div><b>${esc(i?.title)}</b><br><small>${c.minutes ? c.minutes + ' min' : i?.target > 1 ? c.n + ' de ' + i.target : 'Concluído'}, referente a ${br(c.period)}. Marcado em ${new Date(c.done_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></div></li>`;
   }).join('');
-  return `${head}${streakCard()}
+  return `${head}${streakCard()}${weekCard()}${calendar()}
     <h3>Últimos 7 dias</h3><section class="panel"><div class="chart">${last7.map(x => column(x.s.pct, DAYS[L.toDate(x.d).getDay()], 'd' + x.d, `data-a="open" data-v="${x.d}"`, `Ver dia ${br(x.d)}: ${counts(x.s)}`)).join('')}</div>
       <p class="muted" style="margin-top:12px">Hoje: ${counts(now)}. Toque em uma barra para ver o dia.</p></section>
     <h3>Semanas</h3><div class="list">${weeks.map(x => `<button class="row-link" data-a="week" data-v="${x.d}" aria-label="Ver semana de ${br(x.d)}: ${counts(x.s)}"><span class="top"><span>Semana de ${short(x.d)}</span><span>${x.s.pct == null ? '—' : x.s.pct + '%'}${icon('right')}</span></span>${meter(x.s.pct || 0, 'w' + x.d, 'Semana')}<small>${counts(x.s)}</small></button>`).join('')}</div>
@@ -175,6 +214,7 @@ export function settings() {
       ${toggle('hideDone', 'Esconder objetivos concluídos', p.hideDone)}${toggle('editPast', 'Permitir marcar dias e semanas passados', p.editPast)}
       <span class="label">Aparência</span>${seg('theme', [['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Escura']], p.theme || 'auto')}
       <p id="prefs-status" class="muted" role="status" style="margin-top:12px">Salvo automaticamente.</p></form>
+    <h3>Lembretes</h3><section class="group" id="app-lembretes">${remindersBlock()}</section>
     <h3>Aplicativo</h3><section class="group" id="app-install">${installBlock()}</section>
     <h3>Conta</h3><section class="group">
       <div class="row-item">${icon('user')}<span>${esc(S.user.email)}</span></div>

@@ -1,8 +1,8 @@
 // Service worker do EVOLVE.
 // Arquivos do app: rede primeiro (atualizações chegam na hora); a cópia guardada só vale sem internet.
 // Dados do usuário (Supabase) nunca passam por aqui nem são guardados.
-const CACHE = 'evolve-v1';
-const SHELL = ['./', 'index.html', 'estilo.css', 'app.js', 'telas.js', 'dados.js', 'estado.js', 'logica.js', 'icones.js', 'janela.js', 'pwa.js', 'config.js',
+const CACHE = 'evolve-v2';
+const SHELL = ['./', 'index.html', 'estilo.css', 'app.js', 'telas.js', 'dados.js', 'estado.js', 'logica.js', 'icones.js', 'janela.js', 'pwa.js', 'lembretes.js', 'config.js',
   'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 // Bibliotecas e fontes públicas, com endereço de versão fixa.
 const LIBS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -47,3 +47,16 @@ async function cacheFirst(req) {
   if (res.ok || res.type === 'opaque') await cache.put(req, res.clone());
   return res;
 }
+
+// Lembretes: mostra a notificação e abre o app ao tocar nela.
+self.addEventListener('push', e => {
+  const { title = 'EVOLVE', body = '' } = e.data?.json() || {};
+  e.waitUntil(registration.showNotification(title, { body, icon: 'icone-192.png', tag: 'evolve-lembrete' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const open = (await clients.matchAll({ type: 'window' })).find(c => c.url.startsWith(registration.scope));
+    await (open ? open.focus() : clients.openWindow(registration.scope));
+  })());
+});
