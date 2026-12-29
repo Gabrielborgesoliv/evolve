@@ -449,3 +449,58 @@ dialog.closing::backdrop{opacity:0;transition:opacity .14s}
 @media (max-width:400px){.hero{padding:20px 16px;gap:14px}.ring{width:104px;height:104px}.ring b{font-size:1.5rem}}
 @media (max-width:359px){.hero{padding:14px 12px;gap:10px}.ring{width:84px;height:84px}.ring b{font-size:1.25rem}.stats{gap:4px 7px}.stats div span{font-size:.64rem}.stats div b{font-size:1.1rem}}
 #bar .brand svg,.auth .brand svg{width:30px;height:30px}
+
+/* Carregamento no centro da tela */
+.splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--muted);background:var(--bg);z-index:40}
+.enter>.splash{animation:none}
+
+/* Boas-vindas */
+.welcome{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;overflow-y:auto;gap:24px;padding:calc(48px + env(safe-area-inset-top)) 28px calc(32px + env(safe-area-inset-bottom));background:radial-gradient(120% 80% at 80% 0%,#4A735A,transparent 60%),linear-gradient(165deg,#2F5540,#16291E);color:#fff}
+.welcome>*{width:100%;max-width:420px;margin-left:auto;margin-right:auto}
+.welcome-logo{width:132px;max-width:132px;height:auto;fill:#fff;margin-left:max(0px,calc(50% - 210px));flex:none}
+.welcome-text{margin-top:auto;margin-bottom:auto}
+.welcome-text p{color:#CFE0D4;font-weight:600}
+.welcome h1{font-size:2.9rem;line-height:1.1;letter-spacing:-.04em;margin-top:8px}
+.welcome-go{min-height:60px;flex:none;border-radius:20px;background:#fff;color:#1B3326;font-size:1.1rem;font-weight:800;box-shadow:0 10px 30px rgb(0 0 0 / .25)}
+.welcome :focus-visible{outline-color:#fff}
+.enter>.welcome{animation:none}
+.enter .welcome-logo{animation:draw .7s var(--ease) backwards}
+.enter .welcome-text{animation:rise .6s .2s var(--ease) backwards}
+.enter .welcome-go{animation:rise .5s .4s var(--ease) backwards}
+@keyframes draw{from{clip-path:inset(0 100% 0 0);transform:translateX(-12px)}to{clip-path:inset(0 0 0 0)}}
+@media (max-height:480px){.welcome{padding-top:20px;gap:12px}.welcome h1{font-size:2rem}.welcome-logo{width:80px}}
+
+/* Ajustes */
+.set-group{background:var(--surface);border-radius:var(--r-l);overflow:hidden;box-shadow:var(--lift)}
+.set-row,.profile{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font-weight:400}
+.set-row{min-height:68px;padding:10px 14px}
+.set-row+.set-row,.set-row+.more{border-top:1px solid var(--line)}
+.set-ic{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:13px;background:var(--soft);color:var(--green-strong)}
+.set-text{flex:1;min-width:0}
+.set-text b,.set-text small{display:block}
+.set-text b{font-weight:800;font-size:.98rem}
+.set-row>.i,.profile>.i{color:var(--muted)}
+@media (hover:hover){.set-row:not(.static):hover{background:var(--surface-2)}}
+.profile{background:var(--surface);border-radius:var(--r-l);padding:18px 16px;box-shadow:var(--lift)}
+.avatar{flex:none;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:var(--hero);color:#fff;font-size:1.5rem;font-weight:800}
+.head.sub{justify-content:flex-start;align-items:center;gap:6px}
+.head.sub h2{font-size:1.45rem}
+.head.sub .icon-btn{margin-left:-10px;color:var(--text)}
+.set-gap{margin-top:14px}
+.switch span b,.switch span small{display:block}
+.switch span b{font-weight:800;font-size:.95rem}
+.switch span small{font-weight:400}
+.switch{min-height:68px}
+.switch+.switch,.set-choice+.set-choice,.set-choice+.switch,.switch+.set-choice,.switch+.field{border-top:1px solid var(--line)}
+.set-choice{padding:14px 0}
+.switch+.set-choice{padding-top:14px}
+#prefs-status{margin-top:12px}
+.set-group details.more{margin:0}
+.set-group details.more summary{min-height:68px;padding:0 14px;gap:14px;font-weight:800}
+.set-group details.more form{padding:0 14px 16px}
+.about p+p{margin-top:8px}.about{padding:18px 16px}
+select{appearance:auto}
+:root[data-text="large"]{font-size:112.5%}
+body{font-size:1rem}
+:root[data-motion="off"] *,:root[data-motion="off"] *::before,:root[data-motion="off"] *::after{animation-duration:.001ms!important;animation-delay:0s!important;transition-duration:.001ms!important}
+:root[data-motion="off"] .spinner,:root[data-motion="off"] button.loading::after{animation-duration:1.5s!important}

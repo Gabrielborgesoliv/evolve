@@ -20,7 +20,8 @@ addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); windo
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="estilo.css">
 <script>
-try{var t=localStorage.getItem('evolve-tema');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}
+try{var t=localStorage.getItem('evolve-tema'),d=document.documentElement.dataset;if(t==='light'||t==='dark')d.theme=t;
+  if(localStorage.getItem('evolua-texto')==='large')d.text='large';if(localStorage.getItem('evolua-movimento')==='off')d.motion='off'}catch(e){}
 // Barras do celular com a mesma cor do app, inclusive antes de entrar.
 function paintBars(){var r=document.documentElement,s=getComputedStyle(r);var bg=s.getPropertyValue('--bg').trim();if(!bg)return;
   document.querySelector('meta[name=theme-color]').content=bg;document.querySelector('meta[name=color-scheme]').content=r.dataset.theme||'light dark'}
@@ -29,7 +30,7 @@ paintBars();matchMedia('(prefers-color-scheme: dark)').addEventListener('change'
 </head>
 <body>
 <div id="chrome"></div>
-<main id="app"><div class="boot" role="status"><span class="spinner"></span>Carregando…</div></main>
+<main id="app"><div class="splash" role="status"><span class="spinner"></span>Carregando…</div></main>
 <script type="module" src="app.js"></script>
 </body>
 </html>

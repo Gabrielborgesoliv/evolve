@@ -9,6 +9,8 @@ import * as PWA from './pwa.js';
 import * as R from './lembretes.js';
 import * as M from './menu.js';
 import { progress } from './progresso.js';
+import { settings, remindDetail } from './ajustes.js';
+import { welcome } from './boasvindas.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
@@ -17,28 +19,35 @@ const { q } = D;
 const NAV = [['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']];
 const previous = {};
 let shownView = '', justDone = null, justUndone = null, flash = null, noticeTimer;
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || S.data?.prefs.motion === false;
+// A marca fica só enquanto a aba ou o app estiver aberto: fechou, as boas-vindas voltam.
+const OPENED = 'evolua-aberto';
+const opened = () => { try { return sessionStorage.getItem(OPENED) === '1'; } catch { return false; } };
+const remember = () => { try { sessionStorage.setItem(OPENED, '1'); } catch {} };
 const wait = ms => new Promise(r => setTimeout(r, still() ? 0 : ms));
 M.setup(NAV, T.brand, page => { actions.nav(page); render(); });
 function render() {
   rendered = today();
   applyTheme();
-  const view = !S.user || S.recovering ? 'auth' : !S.data ? 'load' : S.form ? 'form' : S.page;
+  const view = !S.user || S.recovering ? 'auth' : !S.data ? 'load' : S.welcome ? 'welcome' : S.form ? 'form' : S.page;
   // A animação de entrada só acontece ao trocar de tela, não a cada salvamento.
   // Trocar de aba dentro do Progresso também conta como uma tela nova.
-  const key = view === 'progress' ? view + S.tab : view;
+  const key = view === 'progress' ? view + S.tab : view === 'settings' ? view + S.sub : view;
   const fresh = key !== shownView;
   $app.classList.toggle('enter', fresh); shownView = key;
   if (fresh) for (const k in previous) delete previous[k];
-  const inside = view !== 'auth' && view !== 'load';
+  const inside = !['auth', 'load', 'welcome'].includes(view);
   M.update(S.page, inside, inside ? NAV.find(([p]) => p === S.page)[1] : '', inside ? S.user.email : '');
   if (view === 'auth') $app.innerHTML = T.authView();
   else if (view === 'load') $app.innerHTML = loading || busy ? T.loadingView() : `${T.errBox()}<button data-a="retry" class="pri wide">Tentar carregar de novo</button>`;
+  else if (view === 'welcome') $app.innerHTML = welcome();
   else {
-    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress, settings: T.settings };
+    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress, settings };
     $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]());
   }
   animate();
+  // As barras do celular acompanham o verde das boas-vindas.
+  if (view === 'welcome') document.querySelector('meta[name=theme-color]').content = '#2F5540';
   if (view === 'settings') R.refresh().then(updateReminders, () => {});
   clearTimeout(noticeTimer);
   if (S.notice) noticeTimer = setTimeout(() => { S.notice = ''; $app.querySelector('.ok')?.remove(); }, 5000);
@@ -64,8 +73,11 @@ function countUp(el, end) {
 function applyTheme() {
   if (!S.data?.prefs) return;
   const theme = S.data.prefs.theme || 'auto', root = document.documentElement;
+  const { textSize, motion } = S.data.prefs;
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
-  try { localStorage.setItem('evolve-tema', theme); } catch {}
+  if (textSize === 'large') root.dataset.text = 'large'; else delete root.dataset.text;
+  if (motion === false) root.dataset.motion = 'off'; else delete root.dataset.motion;
+  try { localStorage.setItem('evolve-tema', theme); localStorage.setItem('evolua-texto', textSize || 'normal'); localStorage.setItem('evolua-movimento', motion === false ? 'off' : 'on'); } catch {}
   paintBars();
 }
 // Barras do celular acompanham o tema do app (definido no index.html).
@@ -101,11 +113,15 @@ const save = (id, scope, v) => q(D.sb.rpc('save_goal', { p_id: id, p_scope: scop
 const goalTables = only('goals', 'goal_versions');
 const blocked = i => { if (L.canMark(S.data, i, today())) return false; S.error = 'Este objetivo não pode ser marcado neste dia.'; render(); return true; };
 const checkin = (i, extra = {}) => blocked(i) || act(() => q(D.sb.from('checkins').insert({ goal_id: i.id, period: i.period,
-  n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), async () => { await loadSlice(i); justDone = i.id; });
+  n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), async () => { await loadSlice(i); justDone = i.id; if (S.data.prefs.vibrate) navigator.vibrate?.(35); });
 
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
-function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.error = S.notice = ''; scrollTo(0, 0); }
+function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.sub = null; S.error = S.notice = ''; scrollTo(0, 0); }
 const actions = {
+  begin: () => { remember(); S.welcome = false; history.replaceState({ page: S.page }, ''); scrollTo(0, 0); },
+  sub: v => { history.pushState({ page: 'settings', sub: v }, ''); S.sub = v; S.error = S.notice = ''; scrollTo(0, 0); },
+  back: () => history.back(),
+  update: () => location.reload(),
   ptab: v => { S.tab = v; scrollTo(0, 0); },
   range: v => S.range = v,
   compare: v => S.compare = v,
@@ -116,7 +132,7 @@ const actions = {
     act(async () => { await R.enable(S.user.id, time); S.notice = 'Lembretes ligados.'; }, async () => {}); },
   remindoff: () => act(async () => { await R.disable(); S.notice = 'Lembretes desligados neste aparelho.'; }, async () => {}),
   remindtest: () => act(async () => { await R.test(); S.notice = 'Teste enviado. A notificação chega em alguns segundos.'; }, async () => {}),
-  nav: v => { if (v !== S.page || S.form) go(v, today()); else { S.date = today(); S.error = S.notice = ''; } },
+  nav: v => { if (v !== S.page || S.form || S.sub) go(v, today()); else { S.date = today(); S.error = S.notice = ''; } },
   move: v => S.date = L.addDays(S.date, Number(v) * (S.page === 'weekly' ? 7 : 1)),
   today: () => S.date = today(),
   open: d => go('daily', d),
@@ -125,7 +141,7 @@ const actions = {
     openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: true, days: [], description: '' }); },
   cancel: () => history.back(),
   install: () => PWA.install().then(updateInstall),
-  retry: () => act(async () => {}),
+  retry: () => act(async () => { await load(); enter(); }, async () => {}),
   edit: (_, i) => openForm({ ...i }),
   del: async (_, i, __, el) => {
     if (!await ask({ title: 'Excluir objetivo?', text: `"${i.title}" sai deste período em diante. Os períodos anteriores são mantidos.`, ok: 'Excluir', danger: true })) return;
@@ -155,7 +171,7 @@ const actions = {
       S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; });
   },
 };
-const clearUser = () => { S.user = S.data = S.form = null; S.page = 'home'; S.tab = 'summary'; };
+const clearUser = () => { S.user = S.data = S.form = S.sub = null; S.welcome = false; S.page = 'home'; S.tab = 'summary'; };
 function reorder(item, dir) {
   const items = T.visible(T.listed(item.scope, item.period));
   const other = items[items.findIndex(i => i.id === item.id) + dir];
@@ -171,7 +187,7 @@ $app.addEventListener('click', e => {
   pressed = name === 'nav' ? null : b;
   actions[name](b.dataset.v, item, el?.dataset.id, el);
   // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
-  if (!busy && ['nav', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
+  if (!busy && ['nav', 'begin', 'sub', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
 // Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
 document.addEventListener('click', e => {
@@ -221,8 +237,11 @@ $app.addEventListener('change', e => {
 // Salva sem travar nem redesenhar a tela, para nenhum toque se perder.
 let prefsQueue = Promise.resolve();
 function savePrefs(form) {
-  const v = Object.fromEntries(new FormData(form));
-  const prefs = { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast, theme: v.theme || 'auto' }, user_id = S.user.id;
+  const prefs = { ...S.data.prefs }, user_id = S.user.id;
+  for (const el of form.elements) {
+    if (!el.name || (el.type === 'radio' && !el.checked)) continue;
+    prefs[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim();
+  }
   const status = (text, done) => { const el = document.getElementById('prefs-status'); if (!el) return;
     el.textContent = text; el.classList.remove('saved'); if (done) { el.getBoundingClientRect(); el.classList.add('saved'); } };
   S.data = { ...S.data, prefs }; seq++; applyTheme(); status('Salvando…');
@@ -241,7 +260,8 @@ $app.addEventListener('submit', e => {
     const r = await q(up ? D.sb.auth.signUp({ ...cred, options: { emailRedirectTo: location.href.split('#')[0] } }) : D.sb.auth.signInWithPassword(cred));
     if (up && !r.session) S.notice = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.';
     S.user = r.session?.user ?? null;
-  });
+    if (S.user) { await load(); enter(); }
+  }, async () => {});
   if (kind === 'newpass') act(async () => { await q(D.sb.auth.updateUser({ password: v.password })); S.recovering = false; S.notice = 'Senha alterada.'; });
   if (kind === 'prefs') savePrefs(e.target);
   if (kind === 'goal') {
@@ -276,7 +296,7 @@ function refresh() {
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
-addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; if (S.user && S.data) render(); });
+addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; if (S.user && S.data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.
@@ -284,6 +304,7 @@ setInterval(() => { if (today() !== rendered) refresh(); }, 60000);
 
 // Atualiza só o bloco de instalação, sem apagar o que foi digitado em Ajustes.
 function updateReminders() {
+  const row = document.getElementById('remind-sub'); if (row) row.textContent = remindDetail();
   const el = document.getElementById('app-lembretes');
   // Não redesenha enquanto a pessoa escolhe o horário.
   if (el && !el.contains(document.activeElement)) el.innerHTML = T.remindersBlock();
@@ -293,6 +314,14 @@ PWA.register(updateInstall);
 // Voltou a internet: busca os dados.
 addEventListener('online', () => { if (S.user && !S.data) act(async () => {}); else refresh(); });
 
+// Primeira tela depois de carregar: a preferida e, se a aba era nova, as boas-vindas.
+function enter() {
+  if (!S.data) return;
+  S.page = S.data.prefs.startPage || 'home';
+  history.replaceState({ page: S.page }, '');
+  S.welcome = !opened() && S.data.prefs.welcome !== false;
+  if (!S.welcome) remember();
+}
 async function start() {
   if (/error_description|error_code/.test(location.hash)) {
     S.error = 'O link do e-mail expirou ou já foi usado. Peça um novo em "Esqueci a senha".';
@@ -305,8 +334,8 @@ async function start() {
     const next = session?.user ?? null, changed = next?.id !== S.user?.id;
     S.user = next;
     if (changed) {
-      S.data = S.form = null; S.page = 'home';
-      if (next) { loading = true; render(); try { await load(); } catch (e) { S.error = D.friendly(e); } loading = false; }
+      S.data = S.form = S.sub = null; S.page = 'home'; S.welcome = false;
+      if (next) { loading = true; render(); try { await load(); } catch (e) { S.error = D.friendly(e); } loading = false; enter(); }
     }
     render();
   }));

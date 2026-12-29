@@ -4,6 +4,7 @@ import { S, today } from './estado.js';
 import { icon } from './icones.js';
 import { installed, canInstall } from './pwa.js';
 import { state as reminders } from './lembretes.js';
+import { greeting } from './boasvindas.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -16,6 +17,7 @@ export const br = s => s.split('-').reverse().join('/');
 export const short = s => br(s).slice(0, 5);
 export const fmt = (s, o) => L.toDate(s).toLocaleDateString('pt-BR', o);
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const LOGO_PATH = 'M348 426H791L716 507H390L245 698H563L641 786H226C175 786 142 756 142 718C142 696 150 676 162 659ZM397 563H628L781 730L1000 466H1124L782 876L568 634H341Z';
 const LOGO = '<svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8.96" fill="#527A62"/><path fill="#fff" transform="translate(-0.914 -1.395) scale(0.02672)" d="M348 426H791L716 507H390L245 698H563L641 786H226C175 786 142 756 142 718C142 696 150 676 162 659ZM397 563H628L781 730L1000 466H1124L782 876L568 634H341Z"/></svg>';
 export const cap = s => s.replace(/^./, c => c.toUpperCase());
 export const brand = `<span class="brand">${LOGO}Evolua</span>`;
@@ -23,7 +25,7 @@ export const brand = `<span class="brand">${LOGO}Evolua</span>`;
 export const errBox = () => (S.error ? `<p class="err" role="alert">${icon('alert')}<span>${esc(S.error)}</span></p>` : '')
   + (S.notice ? `<p class="ok" role="status">${icon('ok')}<span>${esc(S.notice)}</span></p>` : '');
 
-export const loadingView = () => `<div class="boot" role="status"><span class="spinner"></span>Carregando…</div><div class="skeleton"></div><div class="skeleton"></div>`;
+export const loadingView = () => `<div class="splash" role="status"><span class="spinner"></span>Carregando…</div>`;
 
 export function authView() {
   return `<div class="auth">${brand}${errBox()}` + (S.recovering
@@ -115,16 +117,16 @@ export function streakCard() {
 
 export function home() {
   const t = today(), d = listed('daily', t), w = listed('weekly', t), s = L.summary(d), ws = L.summary(w);
-  const h = new Date().getHours(), hello = h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const hello = greeting(), prefs = S.data.prefs;
   const pct = s.pct ?? 0;
   const ring = `<div class="ring" role="img" aria-label="Progresso de hoje: ${pct}%"><svg viewBox="0 0 112 112"><circle cx="56" cy="56" r="50"/><circle class="val ${pct ? '' : 'zero'}" data-anim="hoje" style="--v:${pct}" cx="56" cy="56" r="50" pathLength="100"/></svg><b data-count="${pct}">${pct}%</b></div>`;
   const info = s.total ? `<p class="sr">${s.done} de ${s.total} concluídos · ${s.pct}%</p><div class="stats"><div><b>${s.total}</b><span>objetivos</span></div><div><b>${s.done}</b><span>feitos</span></div><div><b>${s.total - s.done}</b><span>pendentes</span></div></div>`
     : '<p class="muted">Ainda não há objetivos para hoje.</p>';
   const message = !s.total ? 'Um passo de cada vez.' : s.done === s.total ? 'Dia completo. Muito bem.' : s.done ? 'Bom andamento.' : 'O dia está aberto.';
   return `<header class="head"><div><p class="date">${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h2>${hello}${S.data.prefs.name ? ', ' + esc(S.data.prefs.name) : ''}</h2></div></header>
-    <div class="cols"><div><section class="hero">${ring}<div><h3>Hoje</h3><p class="mood">${message}</p>${info}</div></section>${streakCard()}</div>
+    <div class="cols"><div><section class="hero">${ring}<div><h3>Hoje</h3><p class="mood">${message}</p>${info}</div></section>${prefs.showStreak === false ? '' : streakCard()}</div>
     <div><h3>${icon('daily')}Objetivos de hoje</h3>${goalList(d, 'daily', false, false, L.otherDays(S.data, t))}
-    <h3>${icon('weekly')}Esta semana</h3>${summaryBar(ws, 'semana')}${goalList(w, 'weekly', false, false)}</div></div>`;
+    ${prefs.showWeek === false ? '' : `<h3>${icon('weekly')}Esta semana</h3>${summaryBar(ws, 'semana')}${goalList(w, 'weekly', false, false)}`}</div></div>`;
 }
 
 function strip(selected) {
@@ -163,7 +165,6 @@ export function remindersBlock() {
     ${reminders.on ? '<button class="btn wide" data-a="remindtest">Enviar notificação de teste</button><button class="btn text wide" data-a="remindoff">Desativar neste aparelho</button>' : ''}`;
 }
 
-const toggle = (name, text, on) => `<label class="switch"><span>${text}</span><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
 const seg = (name, options, value, attrs = '') => `<div class="seg" role="radiogroup">${options.map(([v, n]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${attrs}>${n}</label>`).join('')}</div>`;
 
 export function installBlock() {
@@ -172,23 +173,6 @@ export function installBlock() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return `<p class="muted" style="padding-top:12px">${ios ? 'No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.'
     : 'No Chrome, toque no menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial” e depois “Instalar”. Se já instalou, abra pelo ícone do Evolua.'}</p>`;
-}
-
-export function settings() {
-  const p = S.data.prefs;
-  return `<header class="head"><h2>Ajustes</h2></header>
-    <h3>${icon('settings')}Preferências</h3><form data-f="prefs" class="group" novalidate>
-      <label class="field"><span class="label">Seu nome</span><input name="name" maxlength="40" value="${esc(p.name)}" autocomplete="nickname"></label>
-      ${toggle('hideDone', 'Esconder objetivos concluídos', p.hideDone)}${toggle('editPast', 'Permitir marcar dias e semanas passados', p.editPast)}
-      <span class="label">Aparência</span>${seg('theme', [['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Escura']], p.theme || 'auto')}
-      <p id="prefs-status" class="muted" role="status" style="margin-top:12px">Salvo automaticamente.</p></form>
-    <h3>${icon('bell')}Lembretes</h3><section class="group" id="app-lembretes">${remindersBlock()}</section>
-    <h3>${icon('phone')}Aplicativo</h3><section class="group" id="app-install">${installBlock()}</section>
-    <h3>${icon('user')}Conta</h3><section class="group">
-      <div class="row-item">${icon('user')}<span>${esc(S.user.email)}</span></div>
-      <details class="more"><summary>${icon('key')}Trocar senha</summary><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label><button class="pri wide">Salvar nova senha</button></form></details>
-      <button class="btn wide" data-a="logout">${icon('logout')}Sair da conta</button>
-      <button class="btn text danger wide" data-a="delaccount">Excluir minha conta</button></section>`;
 }
 
 const weekdays = f => `<fieldset class="group-field"><legend class="label">${f.scope === 'daily' ? 'Dias da semana' : 'Dias de lembrete'}</legend>
