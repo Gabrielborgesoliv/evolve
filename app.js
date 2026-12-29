@@ -101,7 +101,7 @@ const actions = {
   open: d => go('daily', d),
   week: d => go('weekly', d),
   new: scope => { const base = S.page === scope && L.periodOf(scope, S.date) >= L.periodOf(scope, today()) ? S.date : today();
-    openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: scope === 'daily', days: [], description: '' }); },
+    openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: true, days: [], description: '' }); },
   cancel: () => history.back(),
   install: () => PWA.install().then(updateInstall),
   retry: () => act(async () => {}),
@@ -116,17 +116,6 @@ const actions = {
     const n = Math.max(...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n));
     return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, () => loadSlice(i)),
   up: (_, i) => reorder(i, -1), down: (_, i) => reorder(i, 1),
-  copy: async () => {
-    const period = L.weekStart(S.date), key = i => JSON.stringify([i.title.trim().toLowerCase(), i.target, i.duration_min]);
-    const now = new Set(T.listed('weekly', period).map(key));
-    const prev = T.listed('weekly', L.addDays(period, -7)).filter(i => !i.repeats && !now.has(key(i)));
-    if (!prev.length) { S.error = 'Não há objetivos novos para copiar da semana anterior.'; render(); return; }
-    if (!await ask({ title: `Copiar ${prev.length} objetivo(s)?`, text: `Vão para a semana de ${period.split('-').reverse().join('/')}:\n\n${prev.map(i => '• ' + i.title).join('\n')}`, ok: 'Copiar' })) return;
-    act(async () => {
-      for (const i of prev) await save(null, 'weekly', { ...versionOf(i), valid_from: period, deadline: i.deadline ? L.addDays(i.deadline, 7) : null });
-      S.notice = 'Objetivos copiados.';
-    }, goalTables);
-  },
   logout: () => act(async () => { await R.disable().catch(() => {}); const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
   delaccount: async () => {
     const typed = await ask({ title: 'Excluir sua conta?', text: 'Isto apaga a conta e TODOS os dados, sem volta. Para confirmar, digite EXCLUIR.', ok: 'Excluir conta', danger: true, input: { label: 'Digite EXCLUIR' } });
@@ -236,7 +225,7 @@ $app.addEventListener('submit', e => {
       target: v.kind === 'quantity' ? Number(v.target) : 1,
       // Objetivo antigo de quantidade mantém a duração informativa que já tinha.
       duration_min: v.kind === 'duration' ? Number(v.duration_min) : v.kind === 'quantity' && L.kindOf(f) === 'quantity' ? f.duration_min || null : null,
-      repeats: f.scope === 'daily' || !!v.repeats, days: fd.getAll('days').map(Number), deadline: v.deadline || null };
+      repeats: true, days: fd.getAll('days').map(Number), deadline: v.deadline || null };
     // Guarda o que foi digitado caso o salvamento falhe.
     S.form = next;
     const store = () => act(async () => {

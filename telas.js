@@ -136,7 +136,7 @@ export function list(scope) {
     ${past ? `<p class="note">${icon('clock')}Período passado: só consulta${S.data.prefs.editPast ? ' e marcação' : ''}.</p><div class="actions"></div>` : ''}
     ${period > cur ? `<p class="note">${icon('clock')}Período futuro: a marcação abre quando ele chegar.</p><div class="actions"></div>` : ''}
     ${summaryBar(L.summary(items), scope + period)}${goalList(items, scope, true, past, daily ? L.otherDays(S.data, period) : [])}
-    ${past ? '' : `<div class="actions">${addButton(scope, 'Novo objetivo')}${daily ? '' : `<button class="btn" data-a="copy">${icon('copy')}Copiar semana anterior</button>`}</div>`}`;
+    ${past ? '' : `<div class="actions">${addButton(scope, 'Novo objetivo')}</div>`}`;
 }
 const column = (pct, label, key, attrs, aria) => `<${attrs ? 'button ' + attrs : 'div'} class="col" aria-label="${aria}"><span class="v">${pct == null ? '—' : pct + '%'}</span><span class="track"><i data-anim="${key}" style="--v:${pct || 0}"></i></span><span class="l">${label}</span></${attrs ? 'button' : 'div'}>`;
 
@@ -239,13 +239,12 @@ export function goalForm() {
   const field = (label, html) => `<label class="field"><span class="label">${label}</span>${html}</label>`;
   const inp = (name, type, value, extra = '') => `<input name="${name}" type="${type}" value="${esc(value)}" ${extra}>`;
   return `<div class="sheet"><header class="head"><div><h2>${f.id ? 'Editar' : 'Novo'} objetivo ${w ? 'semanal' : 'diário'}</h2>
-    <p class="muted">${f.id ? 'Vale' : 'Começa'} ${w ? 'na semana de' : 'em'} ${br(f.period)}.${f.id ? ' O histórico anterior não muda.' : ''}</p></div></header>
+    <p class="muted">${f.id ? 'Vale' : 'Começa'} ${w ? 'na semana de' : 'em'} ${br(f.period)}.${f.id ? ' O histórico anterior não muda.' : ` Repete ${w ? 'toda semana' : 'nos dias escolhidos'}.`}</p></div></header>
     <form data-f="goal" novalidate>
     ${field('Nome', inp('title', 'text', f.title, `maxlength="120" required placeholder="${w ? 'Ex.: correr no parque' : 'Ex.: ler antes de dormir'}"`))}
     <div class="group-field"><span class="label">Tipo</span>${seg('kind', [['simple', 'Simples'], ['quantity', 'Quantidade'], ['duration', 'Duração']], f.kind, 'data-c="kind"')}</div>
     <div data-k="quantity" ${f.kind === 'quantity' ? '' : 'hidden'}>${field('Quantas vezes', inp('target', 'number', f.target > 1 ? f.target : 2, 'min="2" max="100" inputmode="numeric"'))}</div>
     <div data-k="duration" ${f.kind === 'duration' ? '' : 'hidden'}>${field('Duração em minutos', inp('duration_min', 'number', f.duration_min || 60, 'min="1" max="1440" inputmode="numeric"'))}</div>
-    ${w ? `<div class="group-field">${toggle('repeats', 'Repetir toda semana', f.repeats)}</div>
-      <details class="more" ${f.days.length || f.deadline ? 'open' : ''}><summary>Mais opções</summary>${weekdays(f)}${field('Prazo (opcional, dentro da semana)', inp('deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`))}</details>` : weekdays(f)}
+    ${w ? `<details class="more" ${f.days.length || f.deadline ? 'open' : ''}><summary>Mais opções</summary>${weekdays(f)}${field('Prazo (opcional, dentro da semana)', inp('deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`))}</details>` : weekdays(f)}
     <div class="form-actions"><button type="button" class="btn" data-a="cancel">Cancelar</button><button class="pri">Salvar</button></div></form></div>`;
 }
