@@ -5,6 +5,7 @@ import * as T from './telas.js';
 import { S, today } from './estado.js';
 import { ask } from './janela.js';
 import { icon } from './icones.js';
+import * as PWA from './pwa.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
@@ -92,6 +93,7 @@ const actions = {
   new: scope => { const base = S.page === scope && L.periodOf(scope, S.date) >= L.periodOf(scope, today()) ? S.date : today();
     openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: false, days: [], description: '' }); },
   cancel: () => history.back(),
+  install: () => PWA.install().then(updateInstall),
   retry: () => act(async () => {}),
   edit: (_, i) => openForm({ ...i }),
   del: async (_, i) => await ask({ title: 'Excluir objetivo?', text: `"${i.title}" sai deste período em diante. Os períodos anteriores são mantidos.`, ok: 'Excluir', danger: true })
@@ -250,6 +252,12 @@ document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.
 setInterval(() => { if (today() !== rendered) refresh(); }, 60000);
+
+// Atualiza só o bloco de instalação, sem apagar o que foi digitado em Ajustes.
+function updateInstall() { const el = document.getElementById('app-install'); if (el) el.innerHTML = T.installBlock(); }
+PWA.register(updateInstall);
+// Voltou a internet: busca os dados.
+addEventListener('online', () => { if (S.user && !S.data) act(async () => {}); else refresh(); });
 
 async function start() {
   if (/error_description|error_code/.test(location.hash)) {

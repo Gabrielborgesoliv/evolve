@@ -2,6 +2,7 @@
 import * as L from './logica.js';
 import { S, today } from './estado.js';
 import { icon } from './icones.js';
+import { installed, canInstall } from './pwa.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -158,6 +159,14 @@ export function progress() {
 const toggle = (name, text, on) => `<label class="switch"><span>${text}</span><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
 const seg = (name, options, value, attrs = '') => `<div class="seg" role="radiogroup">${options.map(([v, n]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${attrs}>${n}</label>`).join('')}</div>`;
 
+export function installBlock() {
+  if (installed()) return `<div class="row-item">${icon('ok')}<span>Você está usando o EVOLVE instalado.</span></div>`;
+  if (canInstall()) return `<p class="muted" style="padding:12px 0 2px">Abra o EVOLVE direto da tela inicial, em tela cheia.</p><button class="pri wide" data-a="install">${icon('plus')}Instalar aplicativo</button>`;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  return `<p class="muted" style="padding-top:12px">${ios ? 'No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.'
+    : 'No Chrome, toque no menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial” e depois “Instalar”. Se já instalou, abra pelo ícone do EVOLVE.'}</p>`;
+}
+
 export function settings() {
   const p = S.data.prefs;
   return `<header class="head"><h2>Ajustes</h2></header>
@@ -166,6 +175,7 @@ export function settings() {
       ${toggle('hideDone', 'Esconder objetivos concluídos', p.hideDone)}${toggle('editPast', 'Permitir marcar dias e semanas passados', p.editPast)}
       <span class="label">Aparência</span>${seg('theme', [['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Escura']], p.theme || 'auto')}
       <p id="prefs-status" class="muted" role="status" style="margin-top:12px">Salvo automaticamente.</p></form>
+    <h3>Aplicativo</h3><section class="group" id="app-install">${installBlock()}</section>
     <h3>Conta</h3><section class="group">
       <div class="row-item">${icon('user')}<span>${esc(S.user.email)}</span></div>
       <details class="more"><summary>${icon('key')}Trocar senha</summary><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label><button class="pri wide">Salvar nova senha</button></form></details>

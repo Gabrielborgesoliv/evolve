@@ -6,6 +6,15 @@
 <meta name="theme-color" content="#F7F8F5">
 <title>EVOLVE</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23355B45'/%3E%3Cpath d='M16 7a9 9 0 1 1-9 9' fill='none' stroke='%23E8F0E9' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-apple-180.png">
+<meta name="application-name" content="EVOLVE">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Objetivos diários e semanais, com histórico e progresso.">
+<script>
+// O convite de instalação pode chegar antes do app carregar.
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.installPrompt = e; dispatchEvent(new Event('installready')); });
+</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="estilo.css">
