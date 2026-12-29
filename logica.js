@@ -52,14 +52,20 @@ export function summary(all) {
   const pct = total ? Math.round(100 * items.reduce((s, i) => s + i.frac, 0) / total) : null;
   return { total, done, pct };
 }
-// Diários ativos que repetem, mas não caem neste dia da semana.
+// Diários que existem na data, mas não estão programados para o dia da semana dela.
 export function otherDays(data, date) {
-  const shown = new Set(itemsFor(data, 'daily', date).map(i => i.id)), out = [];
+  const scheduled = new Set(itemsFor(data, 'daily', date).filter(i => !i.removed).map(i => i.id)), out = [];
   for (const g of data.goals) {
-    const v = g.scope === 'daily' && !shown.has(g.id) && (index(data).versions[g.id] || []).find(v => v.valid_from <= date);
-    if (v && v.active && v.repeats && v.days.length) out.push({ ...v, id: g.id, scope: 'daily', position: g.position, period: date, count: 0 });
+    const v = g.scope === 'daily' && !scheduled.has(g.id) && (index(data).versions[g.id] || []).find(v => v.valid_from <= date);
+    if (v && v.active && v.repeats && v.days.length) out.push({ ...v, id: g.id, scope: 'daily', position: g.position, period: date, count: 0, off: true });
   }
   return out.sort((a, b) => a.position - b.position);
+}
+// Só dá para marcar ou desmarcar um objetivo programado, no período dele (passado, só se permitido).
+export function canMark(data, item, today) {
+  const current = periodOf(item.scope, today);
+  if (item.period > current || (item.period < current && !data.prefs.editPast)) return false;
+  return itemsFor(data, item.scope, item.period).some(i => i.id === item.id && !i.removed);
 }
 // Sequência: dias seguidos com todos os diários concluídos.
 // Dia sem objetivo não conta nem quebra; hoje incompleto ainda não quebra.

@@ -295,3 +295,15 @@ dialog .form-actions{margin-top:20px}
 .legend .day{width:20px;min-height:20px;border-radius:6px}
 .group>.field{margin-top:8px}
 .group>.field+.pri{margin-top:12px}
+
+/* Dias da semana e objetivos não programados */
+fieldset{border:0;min-width:0}
+.hint{margin-top:8px}
+.goal.off{opacity:.78;background:var(--surface-2)}
+.goal.off:first-child{border-radius:var(--r-l) var(--r-l) 0 0}
+.goal.off:last-child{border-radius:0 0 var(--r-l) var(--r-l)}
+.goal.off:only-child{border-radius:var(--r-l)}
+.goal.off b{color:var(--muted);font-weight:600}
+.goal.off .check{border:2px dashed var(--field);width:38px;height:38px;margin:3px}
+.meta .tag{font-weight:800}
+.empty+.list{margin-top:12px}

@@ -7,6 +7,11 @@ import { state as reminders } from './lembretes.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const FULL = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+const WEEK = [1, 2, 3, 4, 5, 6, 0]; // segunda primeiro
+export const dayList = days => WEEK.filter(d => days.includes(d)).map(d => DAYS[d]).join(', ');
+export const daysHint = (scope, days) => days.length ? `${scope === 'daily' ? 'Só em' : 'Lembrete em'}: ${dayList(days)}.`
+  : scope === 'daily' ? 'Nenhum marcado: vale para todos os dias.' : 'Opcional.';
 const br = s => s.split('-').reverse().join('/');
 const short = s => br(s).slice(0, 5);
 const fmt = (s, o) => L.toDate(s).toLocaleDateString('pt-BR', o);
@@ -43,15 +48,16 @@ function arc(i) {
 const menuItem = (a, ic, text, cls = '') => `<button data-a="${a}" class="${cls}">${icon(ic)}${text}</button>`;
 const menu = (title, items) => `<details class="menu"><summary class="icon-btn" aria-label="Opções de ${esc(title)}">${icon('more')}</summary><div>${items}</div></details>`;
 
-function card(i, arrows) {
+// manage: mostra o menu de editar e excluir (só nas abas Diários e Semana).
+function card(i, manage) {
   const cur = L.periodOf(i.scope, today()), editable = i.period >= cur;
-  const canCheck = i.period <= cur && (i.period === cur || S.data.prefs.editPast);
+  const canCheck = L.canMark(S.data, i, today());
   const kind = L.kindOf(i), name = esc(i.title);
   const chip = (ic, text, cls = '') => `<span class="${cls}">${ic ? icon(ic) : ''}${text}</span>`;
   const amount = kind === 'duration' ? `${i.done && !i.minutes ? i.duration_min : i.minutes}/${i.duration_min} min`
     : kind === 'quantity' ? `${Math.min(i.count, i.target)}/${i.target}` : '';
-  const meta = [amount && chip('', amount, 'amount'), i.at_time && chip('clock', esc(i.at_time)), kind !== 'duration' && i.duration_min && chip('timer', i.duration_min + ' min'),
-    i.days.length && chip('repeat', i.days.map(d => DAYS[d]).join(', ')),
+  const meta = [amount && chip('', amount, 'amount'), kind !== 'duration' && i.duration_min && chip('timer', i.duration_min + ' min'),
+    i.days.length && chip('repeat', dayList(i.days)),
     i.deadline && chip('calendar', 'Prazo ' + short(i.deadline)),
     i.deadline && !i.done && i.deadline < today() && chip('alert', 'Atrasado', 'late'),
     i.scope === 'weekly' && i.period === cur && !i.done && i.days.includes(new Date().getDay()) && chip('', 'Para hoje', 'now')].filter(Boolean).join('');
@@ -64,9 +70,9 @@ function card(i, arrows) {
   const undo = canCheck && !i.done && i.count ? `<button class="btn text" data-a="minus">${icon('undo')}Desfazer</button>` : '';
   const time = canCheck && !i.done && kind === 'duration'
     ? `<div class="timebox"><input type="number" name="minutes" min="1" max="1440" inputmode="numeric" placeholder="minutos" aria-label="Minutos feitos em ${name}"><button class="btn soft" data-a="time">Registrar</button></div>` : '';
-  const options = editable ? menu(i.title, menuItem('edit', 'edit', 'Editar') + (arrows ? menuItem('up', 'up', 'Mover para cima') + menuItem('down', 'down', 'Mover para baixo') : '') + menuItem('del', 'trash', 'Excluir', 'danger')) : '';
+  const options = manage && editable ? menu(i.title, menuItem('edit', 'edit', 'Editar') + menuItem('up', 'up', 'Mover para cima') + menuItem('down', 'down', 'Mover para baixo') + menuItem('del', 'trash', 'Excluir', 'danger')) : '';
   return `<article class="card goal ${i.done ? 'done' : ''}" data-id="${i.id}" data-p="${i.period}" data-s="${i.scope}">${check}
-    <div class="body"><b>${name}</b>${i.description ? `<p class="desc">${esc(i.description)}</p>` : ''}${meta ? `<div class="meta">${meta}</div>` : ''}${time}${undo}</div>${options}</article>`;
+    <div class="body"><b>${name}</b>${meta ? `<div class="meta">${meta}</div>` : ''}${time}${undo}</div>${options}</article>`;
 }
 
 // Excluídos não aparecem nem contam; os registros continuam em Últimas atividades.
@@ -75,14 +81,24 @@ export const visible = items => S.data.prefs.hideDone ? items.filter(i => !i.don
 
 const empty = (ic, title, text, button = '') => `<div class="empty">${icon(ic)}<b>${title}</b><p>${text}</p>${button}</div>`;
 const addButton = (scope, text, cls = 'pri') => `<button class="${cls === 'pri' ? 'pri' : 'btn ' + cls}" data-a="new" data-v="${scope}">${icon('plus')}${text}</button>`;
+// Objetivo que não vale no dia: aparece apagado e sem botão de concluir.
+function offCard(i, manage) {
+  const editable = manage && i.period >= today();
+  return `<article class="card goal off" data-id="${i.id}" data-p="${i.period}" data-s="daily" data-o="1"><span class="check">${icon('half')}</span>
+    <div class="body"><b>${esc(i.title)}</b><div class="meta"><span class="tag">Não programado ${i.period === today() ? 'hoje' : 'neste dia'}</span><span>${icon('repeat')}${dayList(i.days)}</span></div></div>
+    ${editable ? menu(i.title, menuItem('edit', 'edit', 'Editar') + menuItem('del', 'trash', 'Excluir', 'danger')) : ''}</article>`;
+}
 // Lista, ou a explicação de por que ela está vazia.
-function goalList(items, scope, arrows, past) {
-  const shown = visible(items);
-  if (shown.length) return `<div class="list">${shown.map(i => card(i, arrows)).join('')}</div>`;
-  if (items.length) return empty('ok', 'Tudo concluído', 'Os concluídos estão escondidos nas suas preferências.');
+function goalList(items, scope, manage, past, off = []) {
+  const shown = visible(items), rows = shown.map(i => card(i, manage)).join('') + off.map(i => offCard(i, manage)).join('');
+  const list = rows ? `<div class="list">${rows}</div>` : '';
+  if (shown.length) return list;
   const when = scope === 'daily' ? 'neste dia' : 'nesta semana';
-  return past ? empty('calendar', 'Nada registrado', `Não havia objetivos ${when}.`)
-    : empty('sprout', `Nenhum objetivo ${when}`, 'Comece pequeno. Um objetivo já é um bom começo.', addButton(scope, 'Adicionar objetivo', 'soft'));
+  const where = scope === 'daily' ? 'Diários' : 'Semana';
+  const message = items.length ? empty('ok', 'Tudo concluído', 'Os concluídos estão escondidos nas suas preferências.')
+    : past ? empty('calendar', 'Nada registrado', `Não havia objetivos programados ${when}.`)
+    : empty('sprout', `Nenhum objetivo ${when}`, manage ? 'Comece pequeno. Um objetivo já é um bom começo.' : `Crie objetivos na aba ${where}.`);
+  return message + list;
 }
 const meter = (v, key, label) => `<span class="meter" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><i data-anim="${key}" style="--v:${v}"></i></span>`;
 const summaryBar = (s, key) => s.total ? `<div class="summary"><p><span>${s.done} de ${s.total} concluídos</span><span>${s.pct}%</span></p>${meter(s.pct, key, 'Progresso')}</div>` : '';
@@ -101,8 +117,7 @@ export function home() {
     : '<p class="muted">Ainda não há objetivos para hoje.</p>';
   return `<header class="head"><div>${brand}<h2>${hello}${S.data.prefs.name ? ', ' + esc(S.data.prefs.name) : ''}</h2><p class="date">${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div></header>
     <section class="hero">${ring}<div><h3>Hoje</h3>${info}</div></section>${streakCard()}
-    <div class="actions">${addButton('daily', 'Objetivo diário')}${addButton('weekly', 'Objetivo semanal', 'soft')}</div>
-    <h3>Objetivos de hoje</h3>${goalList(d, 'daily', false, false)}
+    <h3>Objetivos de hoje</h3>${goalList(d, 'daily', false, false, L.otherDays(S.data, t))}
     <h3>Esta semana</h3>${summaryBar(ws, 'semana')}${goalList(w, 'weekly', false, false)}`;
 }
 
@@ -120,17 +135,9 @@ export function list(scope) {
       <button class="icon-btn" data-a="move" data-v="1" aria-label="Próximo período">${icon('right')}</button></div>
     ${past ? `<p class="note">${icon('clock')}Período passado: só consulta${S.data.prefs.editPast ? ' e marcação' : ''}.</p><div class="actions"></div>` : ''}
     ${period > cur ? `<p class="note">${icon('clock')}Período futuro: a marcação abre quando ele chegar.</p><div class="actions"></div>` : ''}
-    ${summaryBar(L.summary(items), scope + period)}${goalList(items, scope, true, past)}
-    ${past ? '' : `<div class="actions">${addButton(scope, 'Novo objetivo')}${daily ? '' : `<button class="btn" data-a="copy">${icon('copy')}Copiar semana anterior</button>`}</div>`}
-    ${daily && !past ? otherDays(period) : ''}`;
+    ${summaryBar(L.summary(items), scope + period)}${goalList(items, scope, true, past, daily ? L.otherDays(S.data, period) : [])}
+    ${past ? '' : `<div class="actions">${addButton(scope, 'Novo objetivo')}${daily ? '' : `<button class="btn" data-a="copy">${icon('copy')}Copiar semana anterior</button>`}</div>`}`;
 }
-function otherDays(day) {
-  const items = L.otherDays(S.data, day);
-  return items.length ? `<h3>Repetem em outros dias</h3><div class="list">${items.map(i => `<article class="card goal" data-id="${i.id}" data-p="${day}" data-s="daily" data-o="1">
-    <div class="body"><b>${esc(i.title)}</b><div class="meta"><span>${icon('repeat')}${i.days.map(d => DAYS[d]).join(', ')}</span></div></div>
-    ${menu(i.title, menuItem('edit', 'edit', 'Editar') + menuItem('del', 'trash', 'Excluir', 'danger'))}</article>`).join('')}</div>` : '';
-}
-
 const column = (pct, label, key, attrs, aria) => `<${attrs ? 'button ' + attrs : 'div'} class="col" aria-label="${aria}"><span class="v">${pct == null ? '—' : pct + '%'}</span><span class="track"><i data-anim="${key}" style="--v:${pct || 0}"></i></span><span class="l">${label}</span></${attrs ? 'button' : 'div'}>`;
 
 function weekCard() {
@@ -174,7 +181,7 @@ export function remindersBlock() {
 export function progress() {
   const t = today();
   const head = '<header class="head"><h2>Progresso</h2></header>';
-  if (!S.data.goals.length) return head + empty('sprout', 'Seu histórico começa aqui', 'Os gráficos vão sendo construídos conforme você usa o EVOLVE.', addButton('daily', 'Criar primeiro objetivo', 'soft'));
+  if (!S.data.goals.length) return head + empty('sprout', 'Seu histórico começa aqui', 'Os gráficos vão sendo construídos conforme você usa o EVOLVE.', `<button class="btn soft" data-a="nav" data-v="daily">Ir para Diários</button>`);
   const last7 = [...Array(7)].map((_, k) => L.addDays(t, k - 6)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'daily', d)) }));
   const now = last7[6].s;
   const weeks = [...Array(6)].map((_, k) => L.addDays(L.weekStart(t), -7 * k)).map(d => ({ d, s: L.summary(L.itemsFor(S.data, 'weekly', d)) }))
@@ -223,6 +230,10 @@ export function settings() {
       <button class="btn text danger wide" data-a="delaccount">Excluir minha conta</button></section>`;
 }
 
+const weekdays = f => `<fieldset class="group-field"><legend class="label">${f.scope === 'daily' ? 'Dias da semana' : 'Dias de lembrete'}</legend>
+  <div class="days">${WEEK.map(d => `<label><input type="checkbox" name="days" value="${d}" aria-label="${FULL[d]}" ${f.days.includes(d) ? 'checked' : ''}>${DAYS[d]}</label>`).join('')}</div>
+  <p class="muted hint" id="days-hint" role="status">${daysHint(f.scope, f.days)}</p></fieldset>`;
+
 export function goalForm() {
   const f = S.form, w = f.scope === 'weekly';
   const field = (label, html) => `<label class="field"><span class="label">${label}</span>${html}</label>`;
@@ -234,11 +245,7 @@ export function goalForm() {
     <div class="group-field"><span class="label">Tipo</span>${seg('kind', [['simple', 'Simples'], ['quantity', 'Quantidade'], ['duration', 'Duração']], f.kind, 'data-c="kind"')}</div>
     <div data-k="quantity" ${f.kind === 'quantity' ? '' : 'hidden'}>${field('Quantas vezes', inp('target', 'number', f.target > 1 ? f.target : 2, 'min="2" max="100" inputmode="numeric"'))}</div>
     <div data-k="duration" ${f.kind === 'duration' ? '' : 'hidden'}>${field('Duração em minutos', inp('duration_min', 'number', f.duration_min || 60, 'min="1" max="1440" inputmode="numeric"'))}</div>
-    ${field('Horário (opcional)', inp('at_time', 'time', f.at_time))}
-    ${field('Descrição (opcional)', `<textarea name="description" maxlength="1000">${esc(f.description)}</textarea>`)}
-    <div class="group-field">${toggle('repeats', `Repetir ${w ? 'toda semana' : 'nos próximos dias'}`, f.repeats)}
-    <span class="label">${w ? 'Dias específicos (opcional)' : 'Repetir só nestes dias (nenhum = todos)'}</span>
-    <div class="days">${DAYS.map((d, k) => `<label><input type="checkbox" name="days" value="${k}" ${f.days.includes(k) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>
-    ${w ? field('Prazo (opcional, dentro da semana)', inp('deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`)) : ''}
+    ${w ? `<div class="group-field">${toggle('repeats', 'Repetir toda semana', f.repeats)}</div>
+      <details class="more" ${f.days.length || f.deadline ? 'open' : ''}><summary>Mais opções</summary>${weekdays(f)}${field('Prazo (opcional, dentro da semana)', inp('deadline', 'date', f.deadline, `min="${f.period}" max="${L.addDays(f.period, 6)}"`))}</details>` : weekdays(f)}
     <div class="form-actions"><button type="button" class="btn" data-a="cancel">Cancelar</button><button class="pri">Salvar</button></div></form></div>`;
 }

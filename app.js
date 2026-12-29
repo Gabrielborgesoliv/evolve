@@ -82,7 +82,8 @@ const versionOf = i => ({ valid_from: i.period, active: true, title: i.title, de
   days: i.days, deadline: i.deadline || null });
 const save = (id, scope, v) => q(D.sb.rpc('save_goal', { p_id: id, p_scope: scope, p: v }));
 const goalTables = only('goals', 'goal_versions');
-const checkin = (i, extra = {}) => act(() => q(D.sb.from('checkins').insert({ goal_id: i.id, period: i.period,
+const blocked = i => { if (L.canMark(S.data, i, today())) return false; S.error = 'Este objetivo não pode ser marcado neste dia.'; render(); return true; };
+const checkin = (i, extra = {}) => blocked(i) || act(() => q(D.sb.from('checkins').insert({ goal_id: i.id, period: i.period,
   n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), async () => { await loadSlice(i); justDone = i.id; });
 
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
@@ -100,7 +101,7 @@ const actions = {
   open: d => go('daily', d),
   week: d => go('weekly', d),
   new: scope => { const base = S.page === scope && L.periodOf(scope, S.date) >= L.periodOf(scope, today()) ? S.date : today();
-    openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: false, days: [], description: '' }); },
+    openForm({ scope, period: L.periodOf(scope, base), kind: 'simple', target: 1, repeats: scope === 'daily', days: [], description: '' }); },
   cancel: () => history.back(),
   install: () => PWA.install().then(updateInstall),
   retry: () => act(async () => {}),
@@ -111,12 +112,12 @@ const actions = {
   time: (_, i, __, el) => { const minutes = Number(el.querySelector('[name=minutes]').value);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) { S.error = 'Digite os minutos feitos (de 1 a 1440).'; return; }
     checkin(i, { minutes }); },
-  minus: (_, i) => act(() => {
+  minus: (_, i) => blocked(i) || act(() => {
     const n = Math.max(...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n));
     return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, () => loadSlice(i)),
   up: (_, i) => reorder(i, -1), down: (_, i) => reorder(i, 1),
   copy: async () => {
-    const period = L.weekStart(S.date), key = i => JSON.stringify([i.title, i.description, i.target, i.duration_min, i.at_time]);
+    const period = L.weekStart(S.date), key = i => JSON.stringify([i.title.trim().toLowerCase(), i.target, i.duration_min]);
     const now = new Set(T.listed('weekly', period).map(key));
     const prev = T.listed('weekly', L.addDays(period, -7)).filter(i => !i.repeats && !now.has(key(i)));
     if (!prev.length) { S.error = 'Não há objetivos novos para copiar da semana anterior.'; render(); return; }
@@ -198,6 +199,7 @@ function valid(form, kind, v) {
 }
 $app.addEventListener('change', e => {
   const t = e.target;
+  if (t.name === 'days') document.getElementById('days-hint').textContent = T.daysHint(S.form.scope, new FormData(t.form).getAll('days').map(Number));
   if (t.dataset.c === 'date' && t.value) { S.date = t.value; render(); }
   // Mostra só os campos do tipo escolhido, sem apagar o que já foi digitado.
   if (t.dataset.c === 'kind') for (const el of t.form.querySelectorAll('[data-k]')) el.hidden = el.dataset.k !== t.value;
@@ -234,17 +236,21 @@ $app.addEventListener('submit', e => {
       target: v.kind === 'quantity' ? Number(v.target) : 1,
       // Objetivo antigo de quantidade mantém a duração informativa que já tinha.
       duration_min: v.kind === 'duration' ? Number(v.duration_min) : v.kind === 'quantity' && L.kindOf(f) === 'quantity' ? f.duration_min || null : null,
-      repeats: !!v.repeats, days: fd.getAll('days').map(Number), deadline: v.deadline || null };
+      repeats: f.scope === 'daily' || !!v.repeats, days: fd.getAll('days').map(Number), deadline: v.deadline || null };
     // Guarda o que foi digitado caso o salvamento falhe.
     S.form = next;
-    act(async () => {
-      // Dias marcados em um diário significam que ele repete nesses dias.
-      if (f.scope === 'daily' && next.days.length) next.repeats = true;
+    const store = () => act(async () => {
       await save(f.id ?? null, f.scope, versionOf(next)); S.form = null;
       history.back();
       S.notice = f.scope === 'daily' && next.days.length && !next.days.includes(L.toDate(f.period).getDay())
-        ? `Salvo. Vai aparecer em: ${next.days.map(d => T.DAYS[d]).join(', ')}.` : 'Objetivo salvo.';
+        ? `Salvo. Programado para: ${T.dayList(next.days)}.` : 'Objetivo salvo.';
     }, goalTables);
+    // Evita criar o mesmo objetivo duas vezes sem querer.
+    const same = T.listed(f.scope, f.period).concat(f.scope === 'daily' ? L.otherDays(S.data, f.period) : [])
+      .some(i => i.id !== f.id && i.title.trim().toLowerCase() === next.title.toLowerCase());
+    if (!same) store();
+    else if (!busy && !document.querySelector('dialog[open]'))
+      ask({ title: 'Objetivo repetido', text: `Já existe um objetivo chamado "${next.title}". Salvar mesmo assim?`, ok: 'Salvar' }).then(yes => yes && store());
   }
 });
 
