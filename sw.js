@@ -1,7 +1,7 @@
-// Service worker do EVOLVE.
+// Service worker do Evolua.
 // Arquivos do app: rede primeiro (atualizações chegam na hora); a cópia guardada só vale sem internet.
 // Dados do usuário (Supabase) nunca passam por aqui nem são guardados.
-const CACHE = 'evolve-v3';
+const CACHE = 'evolve-v4';
 const SHELL = ['./', 'index.html', 'estilo.css', 'app.js', 'telas.js', 'dados.js', 'estado.js', 'logica.js', 'icones.js', 'janela.js', 'pwa.js', 'lembretes.js', 'estatisticas.js', 'progresso.js', 'menu.js', 'config.js',
   'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 // Bibliotecas e fontes públicas, com endereço de versão fixa.
@@ -50,8 +50,8 @@ async function cacheFirst(req) {
 
 // Lembretes: mostra a notificação e abre o app ao tocar nela.
 self.addEventListener('push', e => {
-  const { title = 'EVOLVE', body = '' } = e.data?.json() || {};
-  e.waitUntil(registration.showNotification(title, { body, icon: 'icone-192.png', tag: 'evolve-lembrete' }));
+  const { body = '' } = e.data?.json() || {};
+  e.waitUntil(registration.showNotification('Evolua', { body, icon: 'icone-192.png', badge: 'icone-badge.png', tag: 'evolve-lembrete' }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

@@ -93,7 +93,7 @@ function history() {
 
 export function progress() {
   const head = '<header class="head"><h2>Progresso</h2></header>';
-  if (!S.data.goals.length) return head + empty('sprout', 'Seu histórico começa aqui', 'Os gráficos vão sendo construídos conforme você usa o EVOLVE.', `<button class="btn soft" data-a="nav" data-v="daily">Ir para Diários</button>`);
+  if (!S.data.goals.length) return head + empty('sprout', 'Seu histórico começa aqui', 'Os gráficos vão sendo construídos conforme você usa o Evolua.', `<button class="btn soft" data-a="nav" data-v="daily">Ir para Diários</button>`);
   const body = S.tab === 'goals' ? performance() : S.tab === 'history' ? history() : streakCard() + insights() + comparison();
   return `${head}<div class="ptabs">${tabs('ptab', [['summary', 'Resumo'], ['goals', 'Objetivos'], ['history', 'Histórico']], S.tab, 'Seções do progresso')}</div><div class="tabbody">${body}</div>`;
 }

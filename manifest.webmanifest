@@ -1,7 +1,7 @@
 {
   "id": "/evolve/",
-  "name": "EVOLVE",
-  "short_name": "EVOLVE",
+  "name": "Evolua",
+  "short_name": "Evolua",
   "description": "Objetivos diários e semanais, com histórico e progresso.",
   "lang": "pt-BR",
   "start_url": "./",

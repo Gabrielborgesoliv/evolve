@@ -1,4 +1,4 @@
-/* EVOLVE: sistema visual. Cores, medidas e tempos ficam só aqui. */
+/* Evolua: sistema visual. Cores, medidas e tempos ficam só aqui. */
 :root{
   color-scheme:light;
   --bg:#F7F8F5; --surface:#FFFFFF; --surface-2:#F0F2EE; --line:#E8EBE6; --field:#D5DACF;
@@ -448,3 +448,4 @@ dialog.closing::backdrop{opacity:0;transition:opacity .14s}
 .stats div span{font-size:.72rem}
 @media (max-width:400px){.hero{padding:20px 16px;gap:14px}.ring{width:104px;height:104px}.ring b{font-size:1.5rem}}
 @media (max-width:359px){.hero{padding:14px 12px;gap:10px}.ring{width:84px;height:84px}.ring b{font-size:1.25rem}.stats{gap:4px 7px}.stats div span{font-size:.64rem}.stats div b{font-size:1.1rem}}
+#bar .brand svg,.auth .brand svg{width:30px;height:30px}

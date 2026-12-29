@@ -1,4 +1,4 @@
-// Ações e eventos do EVOLVE.
+// Ações e eventos do Evolua.
 import * as L from './logica.js';
 import * as D from './dados.js';
 import * as T from './telas.js';
@@ -298,7 +298,7 @@ async function start() {
     S.error = 'O link do e-mail expirou ou já foi usado. Peça um novo em "Esqueci a senha".';
     history.replaceState(null, '', location.pathname);
   }
-  if (!D.configured) { $app.innerHTML = '<h1>EVOLVE</h1><p>Falta configurar: abra o arquivo <b>config.js</b> e cole a URL e a chave do Supabase (veja o guia).</p>'; return; }
+  if (!D.configured) { $app.innerHTML = '<h1>Evolua</h1><p>Falta configurar: abra o arquivo <b>config.js</b> e cole a URL e a chave do Supabase (veja o guia).</p>'; return; }
   await D.connect();
   D.sb.auth.onAuthStateChange((event, session) => setTimeout(async () => {
     if (event === 'PASSWORD_RECOVERY') S.recovering = true;

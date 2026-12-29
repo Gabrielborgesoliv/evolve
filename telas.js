@@ -16,9 +16,9 @@ export const br = s => s.split('-').reverse().join('/');
 export const short = s => br(s).slice(0, 5);
 export const fmt = (s, o) => L.toDate(s).toLocaleDateString('pt-BR', o);
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#355B45"/><path d="M16 7a9 9 0 1 1-9 9" fill="none" stroke="#E8F0E9" stroke-width="3.5" stroke-linecap="round"/></svg>';
+const LOGO = '<svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8.96" fill="#527A62"/><path fill="#fff" transform="translate(-0.914 -1.395) scale(0.02672)" d="M348 426H791L716 507H390L245 698H563L641 786H226C175 786 142 756 142 718C142 696 150 676 162 659ZM397 563H628L781 730L1000 466H1124L782 876L568 634H341Z"/></svg>';
 export const cap = s => s.replace(/^./, c => c.toUpperCase());
-export const brand = `<span class="brand">${LOGO}EVOLVE</span>`;
+export const brand = `<span class="brand">${LOGO}Evolua</span>`;
 
 export const errBox = () => (S.error ? `<p class="err" role="alert">${icon('alert')}<span>${esc(S.error)}</span></p>` : '')
   + (S.notice ? `<p class="ok" role="status">${icon('ok')}<span>${esc(S.notice)}</span></p>` : '');
@@ -156,7 +156,7 @@ export function list(scope) {
 }
 export function remindersBlock() {
   if (!reminders.supported) return '<p class="muted" style="padding-top:12px">Este navegador não permite lembretes.</p>';
-  if (reminders.denied) return '<p class="muted" style="padding-top:12px">As notificações estão bloqueadas. Libere nas configurações do Android, em Apps, EVOLVE (ou Chrome), Notificações.</p>';
+  if (reminders.denied) return '<p class="muted" style="padding-top:12px">As notificações estão bloqueadas. Libere nas configurações do Android, em Apps, Evolua (ou Chrome), Notificações.</p>';
   return `<p class="muted" style="padding-top:12px">${reminders.on ? `Ligados: aviso às ${reminders.time} se faltar algum objetivo do dia.` : 'Receba um aviso se ainda faltar algum objetivo do dia.'}</p>
     <label class="field"><span class="label">Horário</span><input type="time" id="remind-time" value="${reminders.time}"></label>
     <button class="pri wide" data-a="remind">${reminders.on ? 'Salvar horário' : 'Ativar lembretes'}</button>
@@ -167,11 +167,11 @@ const toggle = (name, text, on) => `<label class="switch"><span>${text}</span><i
 const seg = (name, options, value, attrs = '') => `<div class="seg" role="radiogroup">${options.map(([v, n]) => `<label><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''} ${attrs}>${n}</label>`).join('')}</div>`;
 
 export function installBlock() {
-  if (installed()) return `<div class="row-item">${icon('ok')}<span>Você está usando o EVOLVE instalado.</span></div>`;
-  if (canInstall()) return `<p class="muted" style="padding:12px 0 2px">Abra o EVOLVE direto da tela inicial, em tela cheia.</p><button class="pri wide" data-a="install">${icon('plus')}Instalar aplicativo</button>`;
+  if (installed()) return `<div class="row-item">${icon('ok')}<span>Você está usando o Evolua instalado.</span></div>`;
+  if (canInstall()) return `<p class="muted" style="padding:12px 0 2px">Abra o Evolua direto da tela inicial, em tela cheia.</p><button class="pri wide" data-a="install">${icon('plus')}Instalar aplicativo</button>`;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return `<p class="muted" style="padding-top:12px">${ios ? 'No Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.'
-    : 'No Chrome, toque no menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial” e depois “Instalar”. Se já instalou, abra pelo ícone do EVOLVE.'}</p>`;
+    : 'No Chrome, toque no menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial” e depois “Instalar”. Se já instalou, abra pelo ícone do Evolua.'}</p>`;
 }
 
 export function settings() {
