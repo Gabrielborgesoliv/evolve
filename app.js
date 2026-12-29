@@ -7,6 +7,8 @@ import { ask } from './janela.js';
 import { icon } from './icones.js';
 import * as PWA from './pwa.js';
 import * as R from './lembretes.js';
+import * as M from './menu.js';
+import { progress } from './progresso.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
@@ -14,35 +16,50 @@ const { q } = D;
 
 const NAV = [['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']];
 const previous = {};
-let shownView = '', justDone = null, noticeTimer;
+let shownView = '', justDone = null, justUndone = null, flash = null, noticeTimer;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, still() ? 0 : ms));
+M.setup(NAV, T.brand, page => { actions.nav(page); render(); });
 function render() {
   rendered = today();
   applyTheme();
   const view = !S.user || S.recovering ? 'auth' : !S.data ? 'load' : S.form ? 'form' : S.page;
   // A animação de entrada só acontece ao trocar de tela, não a cada salvamento.
-  $app.classList.toggle('enter', view !== shownView); shownView = view;
+  // Trocar de aba dentro do Progresso também conta como uma tela nova.
+  const key = view === 'progress' ? view + S.tab : view;
+  const fresh = key !== shownView;
+  $app.classList.toggle('enter', fresh); shownView = key;
+  if (fresh) for (const k in previous) delete previous[k];
+  const inside = view !== 'auth' && view !== 'load';
+  M.update(S.page, inside, inside ? NAV.find(([p]) => p === S.page)[1] : '', inside ? S.user.email : '');
   if (view === 'auth') $app.innerHTML = T.authView();
   else if (view === 'load') $app.innerHTML = loading || busy ? T.loadingView() : `${T.errBox()}<button data-a="retry" class="pri wide">Tentar carregar de novo</button>`;
   else {
-    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress: T.progress, settings: T.settings };
-    $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]()) + `<nav aria-label="Principal">${T.brand}${NAV
-      .map(([p, n]) => `<button data-a="nav" data-v="${p}" class="${S.page === p ? 'on' : ''}" ${S.page === p ? 'aria-current="page"' : ''}>${icon(p)}${n}</button>`).join('')}</nav>`;
+    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress, settings: T.settings };
+    $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]());
   }
   animate();
   if (view === 'settings') R.refresh().then(updateReminders, () => {});
   clearTimeout(noticeTimer);
   if (S.notice) noticeTimer = setTimeout(() => { S.notice = ''; $app.querySelector('.ok')?.remove(); }, 5000);
 }
-// Barras e anéis partem do valor anterior até o novo.
+// Barras e anéis crescem até o valor; numa tela nova partem do zero.
 function animate() {
   for (const el of $app.querySelectorAll('[data-anim]')) {
-    const key = el.dataset.anim, next = el.style.getPropertyValue('--v'), before = previous[key];
+    const key = el.dataset.anim, next = el.style.getPropertyValue('--v'), before = previous[key] ?? '0';
     previous[key] = next;
-    if (before === undefined || before === next) continue;
+    if (before === next || still()) continue;
     el.style.setProperty('--v', before); el.getBoundingClientRect(); el.style.setProperty('--v', next);
   }
-  if (justDone) $app.querySelector(`.goal.done[data-id="${justDone}"]`)?.classList.add('just-done');
-  justDone = null;
+  if ($app.classList.contains('enter') && !still()) for (const el of $app.querySelectorAll('[data-count]')) countUp(el, Number(el.dataset.count));
+  const card = id => id && $app.querySelector(`.goal[data-id="${id}"]`);
+  card(justDone)?.classList.add('just-done'); card(justUndone)?.classList.add('just-undone'); card(flash)?.classList.add('flash');
+  justDone = justUndone = flash = null;
+}
+function countUp(el, end) {
+  const start = performance.now();
+  const step = now => { const k = Math.min(1, (now - start) / 300); el.textContent = Math.round(end * k) + '%'; if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
 }
 function applyTheme() {
   if (!S.data?.prefs) return;
@@ -89,6 +106,10 @@ const checkin = (i, extra = {}) => blocked(i) || act(() => q(D.sb.from('checkins
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
 function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.error = S.notice = ''; scrollTo(0, 0); }
 const actions = {
+  ptab: v => { S.tab = v; scrollTo(0, 0); },
+  range: v => S.range = v,
+  compare: v => S.compare = v,
+  day: v => S.date = v,
   month: v => { const d = L.toDate((S.month || today().slice(0, 7)) + '-01'); d.setMonth(d.getMonth() + Number(v)); S.month = L.iso(d).slice(0, 7); },
   remind: () => { const time = document.getElementById('remind-time').value;
     if (!time) { S.error = 'Escolha o horário do lembrete.'; render(); return; }
@@ -106,15 +127,18 @@ const actions = {
   install: () => PWA.install().then(updateInstall),
   retry: () => act(async () => {}),
   edit: (_, i) => openForm({ ...i }),
-  del: async (_, i) => await ask({ title: 'Excluir objetivo?', text: `"${i.title}" sai deste período em diante. Os períodos anteriores são mantidos.`, ok: 'Excluir', danger: true })
-    && act(() => save(i.id, i.scope, { ...versionOf(i), active: false }), goalTables),
+  del: async (_, i, __, el) => {
+    if (!await ask({ title: 'Excluir objetivo?', text: `"${i.title}" sai deste período em diante. Os períodos anteriores são mantidos.`, ok: 'Excluir', danger: true })) return;
+    el.classList.add('leaving'); await wait(220);
+    await act(() => save(i.id, i.scope, { ...versionOf(i), active: false }), goalTables);
+  },
   plus: (_, i) => checkin(i),
   time: (_, i, __, el) => { const minutes = Number(el.querySelector('[name=minutes]').value);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) { S.error = 'Digite os minutos feitos (de 1 a 1440).'; return; }
     checkin(i, { minutes }); },
   minus: (_, i) => blocked(i) || act(() => {
     const n = Math.max(...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n));
-    return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, () => loadSlice(i)),
+    return q(D.sb.from('checkins').delete().eq('goal_id', i.id).eq('period', i.period).eq('n', n)); }, async () => { await loadSlice(i); justUndone = i.id; }),
   up: (_, i) => reorder(i, -1), down: (_, i) => reorder(i, 1),
   logout: () => act(async () => { await R.disable().catch(() => {}); const r = await D.sb.auth.signOut(); if (r.error) throw r.error; clearUser(); }),
   delaccount: async () => {
@@ -131,7 +155,7 @@ const actions = {
       S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; });
   },
 };
-const clearUser = () => { S.user = S.data = S.form = null; S.page = 'home'; };
+const clearUser = () => { S.user = S.data = S.form = null; S.page = 'home'; S.tab = 'summary'; };
 function reorder(item, dir) {
   const items = T.visible(T.listed(item.scope, item.period));
   const other = items[items.findIndex(i => i.id === item.id) + dir];
@@ -147,7 +171,7 @@ $app.addEventListener('click', e => {
   pressed = name === 'nav' ? null : b;
   actions[name](b.dataset.v, item, el?.dataset.id, el);
   // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
-  if (!busy && ['nav', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
+  if (!busy && ['nav', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
 // Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
 document.addEventListener('click', e => {
@@ -199,10 +223,11 @@ let prefsQueue = Promise.resolve();
 function savePrefs(form) {
   const v = Object.fromEntries(new FormData(form));
   const prefs = { name: v.name.trim(), hideDone: !!v.hideDone, editPast: !!v.editPast, theme: v.theme || 'auto' }, user_id = S.user.id;
-  const status = text => { const el = document.getElementById('prefs-status'); if (el) el.textContent = text; };
+  const status = (text, done) => { const el = document.getElementById('prefs-status'); if (!el) return;
+    el.textContent = text; el.classList.remove('saved'); if (done) { el.getBoundingClientRect(); el.classList.add('saved'); } };
   S.data = { ...S.data, prefs }; seq++; applyTheme(); status('Salvando…');
   prefsQueue = prefsQueue.then(() => q(D.sb.from('preferences').upsert({ user_id, data: prefs })))
-    .then(() => status('Preferências salvas.'))
+    .then(() => status('Preferências salvas.', true))
     .catch(e => { S.error = D.friendly(e); status(S.error); });
 }
 $app.addEventListener('submit', e => {
@@ -229,7 +254,7 @@ $app.addEventListener('submit', e => {
     // Guarda o que foi digitado caso o salvamento falhe.
     S.form = next;
     const store = () => act(async () => {
-      await save(f.id ?? null, f.scope, versionOf(next)); S.form = null;
+      flash = await save(f.id ?? null, f.scope, versionOf(next)); S.form = null;
       history.back();
       S.notice = f.scope === 'daily' && next.days.length && !next.days.includes(L.toDate(f.period).getDay())
         ? `Salvo. Programado para: ${T.dayList(next.days)}.` : 'Objetivo salvo.';

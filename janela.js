@@ -13,8 +13,10 @@ export function ask({ title, text = '', ok = 'Confirmar', danger = false, input 
       field.setAttribute('aria-label', input.label || title);
     }
     let result = null;
-    d.querySelector('form').addEventListener('submit', () => result = field ? field.value : true);
-    d.querySelector('[data-no]').addEventListener('click', () => d.close());
+    // Fecha com uma saída suave antes de sumir.
+    const dismiss = () => { d.classList.add('closing'); setTimeout(() => d.open && d.close(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 140); };
+    d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); result = field ? field.value : true; dismiss(); });
+    d.querySelector('[data-no]').addEventListener('click', dismiss);
     d.addEventListener('close', () => { d.remove(); resolve(result); });
     document.body.append(d);
     d.showModal();
