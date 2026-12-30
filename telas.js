@@ -5,6 +5,7 @@ import { icon } from './icones.js';
 import { installed, canInstall } from './pwa.js';
 import { state as reminders } from './lembretes.js';
 import { greeting } from './boasvindas.js';
+import { social, avatarOf } from './social.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -20,6 +21,9 @@ export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export const LOGO_PATH = 'M348 426H791L716 507H390L245 698H563L641 786H226C175 786 142 756 142 718C142 696 150 676 162 659ZM397 563H628L781 730L1000 466H1124L782 876L568 634H341Z';
 const LOGO = '<svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8.96" fill="#527A62"/><path fill="#fff" transform="translate(-0.914 -1.395) scale(0.02672)" d="M348 426H791L716 507H390L245 698H563L641 786H226C175 786 142 756 142 718C142 696 150 676 162 659ZM397 563H628L781 730L1000 466H1124L782 876L568 634H341Z"/></svg>';
 export const cap = s => s.replace(/^./, c => c.toUpperCase());
+// Foto redonda; sem foto, a inicial.
+export const avatar = (src, name, cls = '') => src ? `<img class="avatar ${cls}" src="${src}" alt="">` : `<span class="avatar ${cls}" aria-hidden="true">${esc((name || '?').trim()[0]?.toUpperCase())}</span>`;
+export const myAvatar = (cls = '') => avatar(social.me && avatarOf(social.me.id), S.data.prefs.name || S.user.email, cls);
 export const brand = `<span class="brand">${LOGO}Evolua</span>`;
 
 export const errBox = () => (S.error ? `<p class="err" role="alert">${icon('alert')}<span>${esc(S.error)}</span></p>` : '')
@@ -123,7 +127,7 @@ export function home() {
   const info = s.total ? `<p class="sr">${s.done} de ${s.total} concluídos · ${s.pct}%</p><div class="stats"><div><b>${s.total}</b><span>objetivos</span></div><div><b>${s.done}</b><span>feitos</span></div><div><b>${s.total - s.done}</b><span>pendentes</span></div></div>`
     : '<p class="muted">Ainda não há objetivos para hoje.</p>';
   const message = !s.total ? 'Um passo de cada vez.' : s.done === s.total ? 'Dia completo. Muito bem.' : s.done ? 'Bom andamento.' : 'O dia está aberto.';
-  return `<header class="head"><div><p class="date">${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h2>${hello}${S.data.prefs.name ? ', ' + esc(S.data.prefs.name) : ''}</h2></div></header>
+  return `<header class="head"><div><p class="date">${esc(fmt(t, { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h2>${hello}${S.data.prefs.name ? ', ' + esc(S.data.prefs.name) : ''}</h2></div><button class="me" data-a="profile" aria-label="Meu perfil">${myAvatar()}</button></header>
     <div class="cols"><div><section class="hero">${ring}<div><h3>Hoje</h3><p class="mood">${message}</p>${info}</div></section>${prefs.showStreak === false ? '' : streakCard()}</div>
     <div><h3>${icon('daily')}Objetivos de hoje</h3>${goalList(d, 'daily', false, false, L.otherDays(S.data, t))}
     ${prefs.showWeek === false ? '' : `<h3>${icon('weekly')}Esta semana</h3>${summaryBar(ws, 'semana')}${goalList(w, 'weekly', false, false)}`}</div></div>`;

@@ -1,5 +1,7 @@
 // Ícones Lucide (lucide.dev, licença ISC), embutidos para não baixar uma biblioteca inteira.
 const P = {
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z" />',
+  send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.02l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.02.94l7.93 3.18a2 2 0 0 1 1.11 1.11z" /> <path d="m21.85 2.15-10.94 10.94" />',
   up: '<path d="M16 7h6v6" /> <path d="m22 7-8.5 8.5-5-5L2 17" />',
   down: '<path d="M16 17h6v-6" /> <path d="m22 17-8.5-8.5-5 5L2 7" />',
   compare: '<path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" />',

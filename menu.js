@@ -41,3 +41,13 @@ export function update(page, visible, label, who) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
 }
+
+// Mensagens não lidas: número no item Chat e um ponto no botão do menu.
+export function badge(n) {
+  button.classList.toggle('has-news', n > 0);
+  const item = drawer.querySelector('[data-v=chat]');
+  let tag = item.querySelector('.count');
+  if (!n) { tag?.remove(); return; }
+  if (!tag) { tag = document.createElement('span'); tag.className = 'count'; item.append(tag); }
+  tag.textContent = n > 99 ? '99+' : n;
+}

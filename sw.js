@@ -1,8 +1,8 @@
 // Service worker do Evolua.
 // Arquivos do app: rede primeiro (atualizações chegam na hora); a cópia guardada só vale sem internet.
 // Dados do usuário (Supabase) nunca passam por aqui nem são guardados.
-const CACHE = 'evolve-v5';
-const SHELL = ['./', 'index.html', 'estilo.css', 'app.js', 'telas.js', 'dados.js', 'estado.js', 'logica.js', 'icones.js', 'janela.js', 'pwa.js', 'lembretes.js', 'estatisticas.js', 'progresso.js', 'menu.js', 'ajustes.js', 'boasvindas.js', 'config.js',
+const CACHE = 'evolve-v6';
+const SHELL = ['./', 'index.html', 'estilo.css', 'app.js', 'telas.js', 'dados.js', 'estado.js', 'logica.js', 'icones.js', 'janela.js', 'pwa.js', 'lembretes.js', 'estatisticas.js', 'progresso.js', 'menu.js', 'ajustes.js', 'boasvindas.js', 'social.js', 'chat.js', 'config.js',
   'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 // Bibliotecas e fontes públicas, com endereço de versão fixa.
 const LIBS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];

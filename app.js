@@ -11,12 +11,14 @@ import * as M from './menu.js';
 import { progress } from './progresso.js';
 import { settings, remindDetail } from './ajustes.js';
 import { welcome } from './boasvindas.js';
+import * as C from './social.js';
+import { chat, messagesHtml } from './chat.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
 const { q } = D;
 
-const NAV = [['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['settings','Ajustes']];
+const NAV = [['home','Início'],['daily','Diários'],['weekly','Semana'],['progress','Progresso'],['chat','Chat'],['settings','Ajustes']];
 const previous = {};
 let shownView = '', justDone = null, justUndone = null, flash = null, noticeTimer;
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || S.data?.prefs.motion === false;
@@ -32,20 +34,22 @@ function render() {
   const view = !S.user || S.recovering ? 'auth' : !S.data ? 'load' : S.welcome ? 'welcome' : S.form ? 'form' : S.page;
   // A animação de entrada só acontece ao trocar de tela, não a cada salvamento.
   // Trocar de aba dentro do Progresso também conta como uma tela nova.
-  const key = view === 'progress' ? view + S.tab : view === 'settings' ? view + S.sub : view;
+  const key = view === 'progress' ? view + S.tab : view === 'settings' ? view + S.sub : view === 'chat' ? view + C.social.with : view;
   const fresh = key !== shownView;
   $app.classList.toggle('enter', fresh); shownView = key;
   if (fresh) for (const k in previous) delete previous[k];
   const inside = !['auth', 'load', 'welcome'].includes(view);
   M.update(S.page, inside, inside ? NAV.find(([p]) => p === S.page)[1] : '', inside ? S.user.email : '');
+  M.badge(inside ? C.unread() : 0);
   if (view === 'auth') $app.innerHTML = T.authView();
   else if (view === 'load') $app.innerHTML = loading || busy ? T.loadingView() : `${T.errBox()}<button data-a="retry" class="pri wide">Tentar carregar de novo</button>`;
   else if (view === 'welcome') $app.innerHTML = welcome();
   else {
-    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress, settings };
+    const views = { home: T.home, daily: () => T.list('daily'), weekly: () => T.list('weekly'), progress, settings, chat };
     $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]());
   }
   animate();
+  if (view === 'chat' && C.social.with) toBottom();
   // As barras do celular acompanham o verde das boas-vindas.
   if (view === 'welcome') document.querySelector('meta[name=theme-color]').content = '#2F5540';
   if (view === 'settings') R.refresh().then(updateReminders, () => {});
@@ -116,7 +120,7 @@ const checkin = (i, extra = {}) => blocked(i) || act(() => q(D.sb.from('checkins
   n: Math.max(0, ...S.data.checkins.filter(c => c.goal_id === i.id && c.period === i.period).map(c => c.n)) + 1, ...extra })), async () => { await loadSlice(i); justDone = i.id; if (S.data.prefs.vibrate) navigator.vibrate?.(35); });
 
 function openForm(form) { S.form = { ...form, kind: form.kind || L.kindOf(form) }; history.pushState({ page: S.page, form: 1 }, ''); scrollTo(0, 0); }
-function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.sub = null; S.error = S.notice = ''; scrollTo(0, 0); }
+function go(page, date) { history.pushState({ page }, ''); S.page = page; S.date = date; S.form = null; S.sub = null; C.social.with = null; S.error = S.notice = ''; scrollTo(0, 0); }
 const actions = {
   begin: () => { remember(); S.welcome = false; history.replaceState({ page: S.page }, ''); scrollTo(0, 0); },
   sub: v => { history.pushState({ page: 'settings', sub: v }, ''); S.sub = v; S.error = S.notice = ''; scrollTo(0, 0); },
@@ -132,7 +136,21 @@ const actions = {
     act(async () => { await R.enable(S.user.id, time); S.notice = 'Lembretes ligados.'; }, async () => {}); },
   remindoff: () => act(async () => { await R.disable(); S.notice = 'Lembretes desligados neste aparelho.'; }, async () => {}),
   remindtest: () => act(async () => { await R.test(); S.notice = 'Teste enviado. A notificação chega em alguns segundos.'; }, async () => {}),
-  nav: v => { if (v !== S.page || S.form || S.sub) go(v, today()); else { S.date = today(); S.error = S.notice = ''; } },
+  nav: v => { if (v !== S.page || S.form || S.sub || C.social.with) go(v, today()); else { S.date = today(); S.error = S.notice = ''; }
+    if (v === 'chat') syncSocial(true); },
+  profile: () => { go('settings', today()); actions.sub('profile'); },
+  talk: v => { history.pushState({ page: 'chat', with: v }, ''); C.social.with = v; C.social.messages = []; S.error = S.notice = ''; pollMessages(); },
+  leave: () => history.back(),
+  reload: () => syncSocial(true),
+  copyme: () => navigator.clipboard.writeText('@' + C.social.me.username).then(() => { S.notice = '@ copiado.'; render(); }, () => {}),
+  nophoto: () => social(async () => { await C.saveProfile({ p_avatar: '' }); S.notice = 'Foto removida.'; }),
+  friend: async (v, _, __, el) => {
+    const id = el?.dataset.friend, p = C.social.people.find(x => x.id === id);
+    const risky = (v === 'block') || (v === 'remove' && p.status === 'friend');
+    if (risky && !await ask({ title: v === 'block' ? 'Bloquear?' : 'Remover amigo?', danger: true, ok: v === 'block' ? 'Bloquear' : 'Remover',
+      text: v === 'block' ? `@${p.username} não vai poder te mandar mensagens nem pedidos.` : `Você e @${p.username} não vão poder conversar até serem amigos de novo.` })) return;
+    social(async () => { await C.act(id, v); if (risky) { C.social.with = null; history.replaceState({ page: 'chat' }, ''); } await C.refresh(); });
+  },
   move: v => S.date = L.addDays(S.date, Number(v) * (S.page === 'weekly' ? 7 : 1)),
   today: () => S.date = today(),
   open: d => go('daily', d),
@@ -171,7 +189,7 @@ const actions = {
       S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; });
   },
 };
-const clearUser = () => { S.user = S.data = S.form = S.sub = null; S.welcome = false; S.page = 'home'; S.tab = 'summary'; };
+const clearUser = () => { C.reset(); S.user = S.data = S.form = S.sub = null; S.welcome = false; S.page = 'home'; S.tab = 'summary'; };
 function reorder(item, dir) {
   const items = T.visible(T.listed(item.scope, item.period));
   const other = items[items.findIndex(i => i.id === item.id) + dir];
@@ -180,14 +198,14 @@ function reorder(item, dir) {
 
 $app.addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
-  const el = b.closest('[data-id]');
+  const el = b.closest('[data-friend]') || b.closest('[data-id]');
   const item = el?.dataset.s ? (el.dataset.o ? L.otherDays(S.data, el.dataset.p) : L.itemsFor(S.data, el.dataset.s, el.dataset.p)).find(i => i.id === el.dataset.id) : null;
   b.closest('details.menu')?.removeAttribute('open');
   const name = b.dataset.a;
   pressed = name === 'nav' ? null : b;
   actions[name](b.dataset.v, item, el?.dataset.id, el);
   // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
-  if (!busy && ['nav', 'begin', 'sub', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
+  if (!busy && ['nav', 'begin', 'sub', 'profile', 'talk', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
 // Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
 document.addEventListener('click', e => {
@@ -217,6 +235,8 @@ function invalid(form, name, message) {
 function valid(form, kind, v) {
   if (kind === 'login' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) return invalid(form, 'email', 'Digite um e-mail válido.');
   if ((kind === 'login' || kind === 'newpass') && v.password.length < 8) return invalid(form, 'password', 'A senha precisa ter pelo menos 8 caracteres.');
+  if (kind === 'username' && !/^@?[A-Za-z0-9_.]{3,20}$/.test(v.username.trim())) return invalid(form, 'username', 'De 3 a 20 letras sem acento, números, ponto ou _.');
+  if (kind === 'friend' && !v.username.replace('@', '').trim()) return invalid(form, 'username', 'Digite o @ da pessoa.');
   if (kind === 'goal') {
     const whole = (x, min, max) => Number.isInteger(Number(x)) && Number(x) >= min && Number(x) <= max;
     if (!v.title.trim()) return invalid(form, 'title', 'Dê um nome ao objetivo.');
@@ -229,6 +249,7 @@ function valid(form, kind, v) {
 $app.addEventListener('change', e => {
   const t = e.target;
   if (t.name === 'days') document.getElementById('days-hint').textContent = T.daysHint(S.form.scope, new FormData(t.form).getAll('days').map(Number));
+  if (t.dataset.c === 'photo' && t.files[0]) { const file = t.files[0]; social(async () => { await C.saveProfile({ p_avatar: await C.shrink(file) }); S.notice = 'Foto atualizada.'; }); }
   if (t.dataset.c === 'date' && t.value) { S.date = t.value; render(); }
   // Mostra só os campos do tipo escolhido, sem apagar o que já foi digitado.
   if (t.dataset.c === 'kind') for (const el of t.form.querySelectorAll('[data-k]')) el.hidden = el.dataset.k !== t.value;
@@ -244,7 +265,9 @@ function savePrefs(form) {
   }
   const status = (text, done) => { const el = document.getElementById('prefs-status'); if (!el) return;
     el.textContent = text; el.classList.remove('saved'); if (done) { el.getBoundingClientRect(); el.classList.add('saved'); } };
+  const renamed = prefs.name !== (S.data.prefs.name || '');
   S.data = { ...S.data, prefs }; seq++; applyTheme(); status('Salvando…');
+  if (renamed && C.social.me) C.saveProfile({ p_name: prefs.name }).catch(() => {});
   prefsQueue = prefsQueue.then(() => q(D.sb.from('preferences').upsert({ user_id, data: prefs })))
     .then(() => status('Preferências salvas.', true))
     .catch(e => { S.error = D.friendly(e); status(S.error); });
@@ -252,6 +275,7 @@ function savePrefs(form) {
 $app.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target), v = Object.fromEntries(fd), kind = e.target.dataset.f;
+  if (kind === 'message') return sendMessage(e.target);
   if (kind !== 'prefs' && !valid(e.target, kind, v)) return;
   pressed = e.submitter || e.target.querySelector('button.pri');
   if (kind === 'login') act(async () => {
@@ -262,6 +286,11 @@ $app.addEventListener('submit', e => {
     S.user = r.session?.user ?? null;
     if (S.user) { await load(); enter(); }
   }, async () => {});
+  if (kind === 'username') social(async () => { await C.saveProfile({ p_username: v.username }); S.notice = 'Nome de usuário salvo.'; });
+  if (kind === 'friend') social(async () => {
+    const result = await C.request(v.username); await C.refresh();
+    S.notice = result === 'accepted' ? 'Vocês agora são amigos.' : 'Pedido enviado.';
+  });
   if (kind === 'newpass') act(async () => { await q(D.sb.auth.updateUser({ password: v.password })); S.recovering = false; S.notice = 'Senha alterada.'; });
   if (kind === 'prefs') savePrefs(e.target);
   if (kind === 'goal') {
@@ -288,6 +317,56 @@ $app.addEventListener('submit', e => {
   }
 });
 
+// ===== Chat =====
+// Ações do perfil e de amizade: travam o botão e mostram o erro do banco.
+function social(fn) { return act(async () => { try { await fn(); } catch (e) { throw new Error(C.friendly(e)); } }, async () => {}); }
+const toBottom = () => scrollTo(0, document.documentElement.scrollHeight);
+let syncing = false;
+// Atualiza amigos e avisos sem apagar o que está sendo digitado.
+async function syncSocial(redraw) {
+  if (!S.user || !S.data || syncing || document.hidden) return;
+  syncing = true;
+  const uid = S.user.id;
+  try {
+    const changed = await C.refresh();
+    if (uid !== S.user?.id) { C.reset(); return; }
+    M.badge(C.unread());
+    // Quem já tinha nome nas preferências passa a aparecer com ele para os amigos.
+    const name = (S.data.prefs.name || '').slice(0, 40);
+    if (C.social.me && C.social.me.name !== name) await C.saveProfile({ p_name: name }).catch(() => {});
+    if ((!changed && !redraw) || busy || S.welcome || S.form) return;
+    const list = document.getElementById('people');
+    if (list && !C.social.error) { if (!list.querySelector('details[open]')) list.innerHTML = (await import('./chat.js')).friendsList(); }
+    else if (!C.social.with && ['home', 'chat', 'settings'].includes(S.page) && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select')) render();
+    // Removido ou bloqueado enquanto a conversa estava aberta.
+    else if (C.social.with && !C.social.people.some(p => p.id === C.social.with && p.status === 'friend')) { C.social.with = null; history.replaceState({ page: 'chat' }, ''); render(); }
+  } finally { syncing = false; }
+}
+async function pollMessages() {
+  const id = C.social.with;
+  if (!id || S.page !== 'chat' || document.hidden || !S.user) return;
+  try {
+    if (!await C.loadMessages(id)) return;
+    const list = document.getElementById('msgs');
+    if (!list) return;
+    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
+    list.innerHTML = messagesHtml();
+    if (atEnd) toBottom();
+  } catch (e) { const m = C.friendly(e); if (/precisam ser amigos/.test(m)) syncSocial(true); }
+}
+async function sendMessage(form) {
+  const field = form.elements.body, text = field.value.trim(), id = C.social.with;
+  if (!text || form.dataset.sending) return;
+  form.dataset.sending = '1'; field.value = ''; field.style.height = '';
+  try { await C.send(id, text); await pollMessages(); toBottom(); }
+  catch (e) { field.value = text; S.error = C.friendly(e); $app.querySelector('.err')?.remove(); $app.insertAdjacentHTML('afterbegin', T.errBox()); S.error = ''; }
+  finally { delete form.dataset.sending; field.focus(); }
+}
+$app.addEventListener('input', e => { if (e.target.name === 'body') { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; } });
+setInterval(pollMessages, 3000);
+setInterval(() => syncSocial(), 12000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSocial(); pollMessages(); } });
+
 // Ao voltar ao app (ou virar o dia), busca os dados de outros aparelhos.
 function refresh() {
   if (!S.user || !S.data || S.form || busy || document.hidden) return;
@@ -296,7 +375,7 @@ function refresh() {
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
-addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; if (S.user && S.data) render(); });
+addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; C.social.with = e.state?.with || null; if (S.user && S.data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.
@@ -321,6 +400,7 @@ function enter() {
   history.replaceState({ page: S.page }, '');
   S.welcome = !opened() && S.data.prefs.welcome !== false;
   if (!S.welcome) remember();
+  syncSocial();
 }
 async function start() {
   if (/error_description|error_code/.test(location.hash)) {
@@ -334,7 +414,7 @@ async function start() {
     const next = session?.user ?? null, changed = next?.id !== S.user?.id;
     S.user = next;
     if (changed) {
-      S.data = S.form = S.sub = null; S.page = 'home'; S.welcome = false;
+      S.data = S.form = S.sub = null; S.page = 'home'; S.welcome = false; C.reset();
       if (next) { loading = true; render(); try { await load(); } catch (e) { S.error = D.friendly(e); } loading = false; enter(); }
     }
     render();

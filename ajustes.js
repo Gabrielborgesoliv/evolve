@@ -2,9 +2,10 @@
 import { S } from './estado.js';
 import { icon } from './icones.js';
 import { state as reminders } from './lembretes.js';
-import { esc, remindersBlock, installBlock } from './telas.js';
+import { esc, remindersBlock, installBlock, myAvatar } from './telas.js';
+import { social, avatarOf } from './social.js';
 
-export const VERSION = '10';
+export const VERSION = '11';
 const TITLES = { profile: 'Perfil e conta', look: 'Aparência', start: 'Início e boas-vindas', goals: 'Objetivos', reminders: 'Lembretes', app: 'Aplicativo', about: 'Sobre' };
 
 const link = (id, ic, title, detail) => `<button class="set-row" data-a="sub" data-v="${id}"><span class="set-ic">${icon(ic)}</span><span class="set-text"><b>${title}</b><small ${id === 'reminders' ? 'id="remind-sub"' : ''}>${detail}</small></span>${icon('right')}</button>`;
@@ -15,10 +16,19 @@ const choice = (name, title, options, value) => `<div class="set-choice"><span c
 const form = html => `<form data-f="prefs" class="group" novalidate>${html}<p id="prefs-status" class="muted" role="status">Salvo automaticamente.</p></form>`;
 
 export const remindDetail = () => !reminders.supported ? 'Não disponível neste navegador' : reminders.on ? `Ligados às ${reminders.time}` : 'Desligados';
-const initial = () => esc((S.data.prefs.name || S.user.email || '?').trim()[0].toUpperCase());
+// Foto e @ ficam fora do formulário de preferências: são salvos no perfil.
+function identity() {
+  const me = social.me;
+  if (social.error) return `<p class="note">${icon('alert')}${esc(social.error)}</p>`;
+  if (!me) return '<div class="skeleton"></div>';
+  return `<section class="group photo">${myAvatar('big')}<div><label class="btn soft">${icon('edit')}${avatarOf(me.id) ? 'Trocar foto' : 'Escolher foto'}<input type="file" accept="image/*" data-c="photo" class="sr"></label>
+      ${avatarOf(me.id) ? '<button class="btn text danger" data-a="nophoto">Remover foto</button>' : ''}</div></section>
+    <h3>Nome de usuário</h3><form data-f="username" class="group" novalidate><label class="field"><span class="label">Seu @, único no Evolua</span><input name="username" maxlength="21" value="${esc(me.username)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <p class="muted">É por ele que seus amigos te adicionam. De 3 a 20 letras sem acento, números, ponto ou _.</p><button class="pri wide set-gap">Salvar @</button></form>`;
+}
 
 const PAGES = {
-  profile: p => `${form(`<label class="field"><span class="label">Como podemos te chamar?</span><input name="name" maxlength="40" value="${esc(p.name)}" autocomplete="nickname" placeholder="Seu nome"></label>`)}
+  profile: p => `${identity()}${form(`<label class="field"><span class="label">Como podemos te chamar?</span><input name="name" maxlength="40" value="${esc(p.name)}" autocomplete="nickname" placeholder="Seu nome"></label>`)}
     ${group('Conta', `<div class="set-row static"><span class="set-ic">${icon('user')}</span><span class="set-text"><b>E-mail</b><small>${esc(S.user.email)}</small></span></div>
       <details class="more"><summary><span class="set-ic">${icon('key')}</span>Trocar senha</summary><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label><button class="pri wide">Salvar nova senha</button></form></details>`)}
     <button class="btn wide set-gap" data-a="logout">${icon('logout')}Sair da conta</button>
@@ -45,7 +55,7 @@ export function settings() {
   if (PAGES[S.sub]) return `<header class="head sub"><button class="icon-btn" data-a="back" aria-label="Voltar aos ajustes">${icon('left')}</button><h2>${TITLES[S.sub]}</h2></header>${PAGES[S.sub](p)}`;
   const theme = { auto: 'Tema automático', light: 'Tema claro', dark: 'Tema escuro' }[p.theme || 'auto'];
   return `<header class="head"><h2>Ajustes</h2></header>
-    <button class="profile" data-a="sub" data-v="profile"><span class="avatar">${initial()}</span><span class="set-text"><b>${esc(p.name || 'Adicionar seu nome')}</b><small>${esc(S.user.email)}</small></span>${icon('right')}</button>
+    <button class="profile" data-a="sub" data-v="profile">${myAvatar()}<span class="set-text"><b>${esc(p.name || 'Adicionar seu nome')}</b><small>${social.me ? '@' + esc(social.me.username) : esc(S.user.email)}</small></span>${icon('right')}</button>
     ${group('Personalização', link('look', 'settings', 'Aparência', `${theme}, texto e animações`) + link('start', 'home', 'Início e boas-vindas', 'Saudação e o que aparece') + link('goals', 'target', 'Objetivos', 'Como as listas funcionam'))}
     ${group('Aplicativo', link('reminders', 'bell', 'Lembretes', remindDetail()) + link('app', 'phone', 'Aplicativo', 'Instalar e atualizar') + link('about', 'spark', 'Sobre', `Evolua, versão ${VERSION}`))}
     <button class="btn wide set-gap" data-a="logout">${icon('logout')}Sair da conta</button>`;
