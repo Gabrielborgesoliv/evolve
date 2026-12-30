@@ -118,7 +118,8 @@ const summaryBar = (s, key) => s.total ? `<div class="summary"><p><span>${s.done
 export function streakCard() {
   const t = today(), s = L.streak(S.data, t);
   const dots = [...Array(7)].map((_, k) => L.addDays(t, k - 6)).map(d => {
-    const status = L.dayStatus(S.data, d);
+    let status = L.dayStatus(S.data, d);
+    if (d === t && status === 'zero') status = null; // o dia ainda não acabou
     return `<i class="${status || 'none'}${d === t ? ' today' : ''}">${DAYS[L.toDate(d).getDay()][0]}</i>`; }).join('');
   return `<div class="streak"><div class="flame">${icon('flame')}</div><div><span>Sequência: <b>${plural(s.current, 'dia', 'dias')}</b></span><small>Recorde: ${plural(s.best, 'dia', 'dias')}. Conta os dias com todos os diários concluídos.</small></div>
     <div class="dots" aria-hidden="true">${dots}</div></div>`;
