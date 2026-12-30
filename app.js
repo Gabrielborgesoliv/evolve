@@ -386,8 +386,13 @@ function openTalk(id) {
 // A caixa de mensagem fica presa embaixo; a lista reserva o espaço dela.
 function fitComposer() {
   const list = document.getElementById('msgs'), box = $app.querySelector('.composer');
-  if (list && box) list.style.paddingBottom = box.offsetHeight + 12 + 'px';
+  if (!list || !box) return;
+  list.style.paddingBottom = box.offsetHeight + 8 + 'px';
+  // Ocupa a tela até embaixo, para a última mensagem ficar logo acima da caixa mesmo em conversa curta.
+  list.style.minHeight = Math.max(0, innerHeight - list.offsetTop) + 'px';
 }
+// O teclado abrindo ou fechando muda o tamanho da tela.
+addEventListener('resize', () => { fitComposer(); if (document.activeElement?.matches('.composer textarea')) toBottom(); });
 const atEnd = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
 // Atualiza só a conversa, sem apagar o que está sendo digitado.
 function paint() {

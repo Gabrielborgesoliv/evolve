@@ -529,7 +529,8 @@ img.avatar{object-fit:cover;display:block}
 #people>.empty{margin-top:14px}
 .talk-head{position:sticky;top:calc(var(--bar) + env(safe-area-inset-top));z-index:6;display:flex;align-items:center;gap:10px;margin:-18px -16px 12px;padding:8px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
 .talk-head .avatar{width:40px;height:40px;font-size:1rem}
-#msgs{display:flex;flex-direction:column;gap:6px;padding-bottom:84px;min-height:40vh;justify-content:flex-end}
+#app:has(#msgs){padding-bottom:0}
+#msgs{display:flex;flex-direction:column;gap:6px;padding-bottom:72px;justify-content:flex-end}
 .msg{align-self:flex-start;max-width:82%;padding:9px 13px 6px;border-radius:18px 18px 18px 6px;background:var(--surface);border:1px solid var(--line)}
 .msg.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--green);border-color:transparent;color:var(--on-green)}
 .msg p{white-space:pre-wrap}
