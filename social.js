@@ -3,6 +3,17 @@ import * as D from './dados.js';
 
 export const social = { me: null, people: [], avatars: {}, messages: [], with: null, error: '' };
 const versions = {};
+
+// Contas por nome de usuário: o Supabase exige um e-mail, então o app monta um endereço que não recebe nada.
+// Este domínio precisa ser o mesmo do atualizacao-6.sql.
+export const DOMAIN = '@gabrielborgesoliv.github.io';
+export const RESERVED = ['admin', 'evolua', 'evolve', 'suporte', 'support', 'root', 'system', 'sistema', 'moderador'];
+export const cleanName = text => text.trim().replace(/^@/, '').toLowerCase();
+export const validName = text => /^[a-z0-9_.]{3,20}$/.test(cleanName(text));
+export const isAlias = email => (email || '').endsWith(DOMAIN);
+// Contas antigas, criadas com e-mail, continuam entrando digitando o e-mail no mesmo campo.
+export const isEmail = text => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text.trim());
+export const loginEmail = text => isEmail(text) ? text.trim() : cleanName(text) + DOMAIN;
 const rpc = (name, args) => D.q(D.sb.rpc(name, args));
 const safe = src => /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(src || '') ? src : null;
 export const avatarOf = id => safe(social.avatars[id]);

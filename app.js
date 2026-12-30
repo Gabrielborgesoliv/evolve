@@ -39,7 +39,7 @@ function render() {
   $app.classList.toggle('enter', fresh); shownView = key;
   if (fresh) for (const k in previous) delete previous[k];
   const inside = !['auth', 'load', 'welcome'].includes(view);
-  M.update(S.page, inside, inside ? NAV.find(([p]) => p === S.page)[1] : '', inside ? S.user.email : '');
+  M.update(S.page, inside, inside ? NAV.find(([p]) => p === S.page)[1] : '', inside ? (C.isAlias(S.user.email) ? '@' + (C.social.me?.username || S.user.email.split('@')[0]) : S.user.email) : '');
   M.badge(inside ? C.unread() : 0);
   if (view === 'auth') $app.innerHTML = T.authView();
   else if (view === 'load') $app.innerHTML = loading || busy ? T.loadingView() : `${T.errBox()}<button data-a="retry" class="pri wide">Tentar carregar de novo</button>`;
@@ -181,13 +181,8 @@ const actions = {
     if (typed.trim().toUpperCase() !== 'EXCLUIR') { S.error = 'Conta não excluída: a palavra não confere.'; render(); return; }
     act(async () => { await R.disable().catch(() => {}); await q(D.sb.rpc('delete_account')); await D.sb.auth.signOut({ scope: 'local' }); clearUser(); S.notice = 'Conta excluída.'; });
   },
-  forgot: async () => {
-    const typed = await ask({ title: 'Recuperar senha', text: 'Enviaremos um link para o seu e-mail.', ok: 'Enviar link', input: { type: 'email', value: $app.querySelector('[name=email]')?.value, label: 'Seu e-mail' } });
-    const email = typed?.trim();
-    if (email) act(async () => {
-      await q(D.sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('#')[0] }));
-      S.notice = 'Se a conta existir, você receberá um e-mail para criar nova senha.'; });
-  },
+  signup: () => { history.pushState({ auth: 'up' }, ''); S.signup = true; S.error = S.notice = ''; },
+  signin: () => history.back(),
 };
 const clearUser = () => { C.reset(); S.user = S.data = S.form = S.sub = null; S.welcome = false; S.page = 'home'; S.tab = 'summary'; };
 function reorder(item, dir) {
@@ -205,7 +200,7 @@ $app.addEventListener('click', e => {
   pressed = name === 'nav' ? null : b;
   actions[name](b.dataset.v, item, el?.dataset.id, el);
   // Só redesenha em ações de navegação; as demais redesenham ao terminar de salvar.
-  if (!busy && ['nav', 'begin', 'sub', 'profile', 'talk', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
+  if (!busy && ['nav', 'begin', 'signup', 'signin', 'sub', 'profile', 'talk', 'ptab', 'range', 'compare', 'day', 'move', 'month', 'today', 'open', 'week', 'new', 'edit', 'time'].includes(name)) render();
 });
 // Menus: um aberto por vez, fecham ao tocar fora, e abrem para cima perto do rodapé.
 document.addEventListener('click', e => {
@@ -233,8 +228,16 @@ function invalid(form, name, message) {
   return false;
 }
 function valid(form, kind, v) {
-  if (kind === 'login' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) return invalid(form, 'email', 'Digite um e-mail válido.');
-  if ((kind === 'login' || kind === 'newpass') && v.password.length < 8) return invalid(form, 'password', 'A senha precisa ter pelo menos 8 caracteres.');
+  if (kind === 'login') {
+    if (!C.isEmail(v.user) && !C.validName(v.user)) return invalid(form, 'user', 'Digite seu nome de usuário.');
+    if (!v.password) return invalid(form, 'password', 'Digite sua senha.');
+  }
+  if (kind === 'signup') {
+    if (!C.validName(v.user)) return invalid(form, 'user', 'Use de 3 a 20 letras sem acento, números, ponto ou _.');
+    if (C.RESERVED.includes(C.cleanName(v.user))) return invalid(form, 'user', 'Esse nome é reservado.');
+  }
+  if ((kind === 'signup' || kind === 'newpass') && v.password.length < 8) return invalid(form, 'password', 'A senha precisa ter pelo menos 8 caracteres.');
+  if (kind === 'signup' && v.password !== v.repeat) return invalid(form, 'repeat', 'As duas senhas estão diferentes.');
   if (kind === 'username' && !/^@?[A-Za-z0-9_.]{3,20}$/.test(v.username.trim())) return invalid(form, 'username', 'De 3 a 20 letras sem acento, números, ponto ou _.');
   if (kind === 'friend' && !v.username.replace('@', '').trim()) return invalid(form, 'username', 'Digite o @ da pessoa.');
   if (kind === 'goal') {
@@ -278,15 +281,25 @@ $app.addEventListener('submit', e => {
   if (kind === 'message') return sendMessage(e.target);
   if (kind !== 'prefs' && !valid(e.target, kind, v)) return;
   pressed = e.submitter || e.target.querySelector('button.pri');
-  if (kind === 'login') act(async () => {
-    S.email = v.email.trim();
-    const cred = { email: S.email, password: v.password }, up = e.submitter?.value === 'up';
-    const r = await q(up ? D.sb.auth.signUp({ ...cred, options: { emailRedirectTo: location.href.split('#')[0] } }) : D.sb.auth.signInWithPassword(cred));
-    if (up && !r.session) S.notice = 'Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.';
-    S.user = r.session?.user ?? null;
-    if (S.user) { await load(); enter(); }
+  if (kind === 'login' || kind === 'signup') act(async () => {
+    S.email = v.user.trim();
+    const up = kind === 'signup', cred = { email: up ? C.cleanName(v.user) + C.DOMAIN : C.loginEmail(v.user), password: v.password };
+    let r;
+    try { r = await q(up ? D.sb.auth.signUp(cred) : D.sb.auth.signInWithPassword(cred)); }
+    catch (e) {
+      if (/already registered|Database error saving/i.test(e.message)) throw new Error('Esse nome de usuário já está em uso.');
+      if (/Invalid login/i.test(e.message)) throw new Error('Usuário ou senha incorretos.');
+      if (/email.*invalid|not confirmed|confirmation (e?-?mail)/i.test(e.message)) throw new Error(`O Supabase recusou o cadastro (${e.message}). Confira se "Confirm email" está desligado.`);
+      throw e;
+    }
+    if (!r.session) throw new Error('A conta não entrou direto. Desligue "Confirm email" no Supabase.');
+    S.user = r.session.user; S.signup = false;
+    if (up) history.replaceState(null, '');
+    await load(); enter();
   }, async () => {});
-  if (kind === 'username') social(async () => { await C.saveProfile({ p_username: v.username }); S.notice = 'Nome de usuário salvo.'; });
+  if (kind === 'username') social(async () => { await C.saveProfile({ p_username: v.username });
+    if (C.isAlias(S.user.email)) { const r = await D.sb.auth.refreshSession?.(); if (r?.data?.session) S.user = r.data.session.user; }
+    S.notice = 'Nome de usuário salvo.'; });
   if (kind === 'friend') social(async () => {
     const result = await C.request(v.username); await C.refresh();
     S.notice = result === 'accepted' ? 'Vocês agora são amigos.' : 'Pedido enviado.';
@@ -375,7 +388,7 @@ function refresh() {
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
-addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; C.social.with = e.state?.with || null; if (S.user && S.data) render(); });
+addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; S.signup = e.state?.auth === 'up'; S.error = ''; C.social.with = e.state?.with || null; if (!S.user || S.data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.

@@ -23,7 +23,7 @@ const LOGO = '<svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" heigh
 export const cap = s => s.replace(/^./, c => c.toUpperCase());
 // Foto redonda; sem foto, a inicial.
 export const avatar = (src, name, cls = '') => src ? `<img class="avatar ${cls}" src="${src}" alt="">` : `<span class="avatar ${cls}" aria-hidden="true">${esc((name || '?').trim()[0]?.toUpperCase())}</span>`;
-export const myAvatar = (cls = '') => avatar(social.me && avatarOf(social.me.id), S.data.prefs.name || S.user.email, cls);
+export const myAvatar = (cls = '') => avatar(social.me && avatarOf(social.me.id), S.data.prefs.name || social.me?.username || S.user.email, cls);
 export const brand = `<span class="brand">${LOGO}Evolua</span>`;
 
 export const errBox = () => (S.error ? `<p class="err" role="alert">${icon('alert')}<span>${esc(S.error)}</span></p>` : '')
@@ -34,12 +34,17 @@ export const loadingView = () => `<div class="splash" role="status"><span class=
 export function authView() {
   return `<div class="auth">${brand}${errBox()}` + (S.recovering
     ? `<h1>Criar nova senha</h1><form data-f="newpass" novalidate><label class="field"><span class="label">Nova senha</span><input name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="pri">Salvar senha</button></form>`
-    : `<h1>Um dia de cada vez</h1><p class="muted">Entre para ver seus objetivos.</p>
-       <form data-f="login" novalidate><label class="field"><span class="label">E-mail</span><input name="email" type="email" value="${esc(S.email)}" required autocomplete="email"></label>
-       <label class="field"><span class="label">Senha</span><input name="password" type="password" minlength="8" required autocomplete="current-password" placeholder="Pelo menos 8 caracteres"></label>
-       <button class="pri" value="in">Entrar</button><button class="btn soft" value="up">Criar conta</button></form>
-       <button class="btn text wide" data-a="forgot">Esqueci a senha</button>`) + '</div>';
+    : S.signup ? signupForm() : loginForm()) + '</div>';
 }
+const userField = () => `<label class="field"><span class="label">Nome de usuário</span><input name="user" value="${esc(S.email)}" maxlength="${S.signup ? 21 : 254}" autocomplete="username" autocapitalize="none" spellcheck="false"></label>`;
+const passField = (name, label, mode) => `<label class="field"><span class="label">${label}</span><input name="${name}" type="password" autocomplete="${mode}"></label>`;
+const loginForm = () => `<h1>Um dia de cada vez</h1><p class="muted">Entre para ver seus objetivos.</p>
+  <form data-f="login" novalidate>${userField()}${passField('password', 'Senha', 'current-password')}<button class="pri">Entrar</button></form>
+  <button class="btn text wide" data-a="signup">Criar conta</button>`;
+const signupForm = () => `<h1>Criar conta</h1><p class="muted">Escolha um nome de usuário. É com ele que você entra e que seus amigos te acham.</p>
+  <form data-f="signup" novalidate>${userField()}${passField('password', 'Senha (pelo menos 8 caracteres)', 'new-password')}${passField('repeat', 'Repita a senha', 'new-password')}
+  <p class="muted">Guarde sua senha: não existe recuperação automática.</p><button class="pri">Criar conta</button></form>
+  <button class="btn text wide" data-a="signin">Já tenho conta</button>`;
 
 // Anel do botão de concluir: em quantidade, um arco por parte.
 function arc(i) {
