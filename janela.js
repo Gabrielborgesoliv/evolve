@@ -22,3 +22,25 @@ export function ask({ title, text = '', ok = 'Confirmar', danger = false, input 
     d.showModal();
   });
 }
+
+// Lista de opções, com uma imagem opcional no alto. Devolve o valor escolhido ou null.
+export function choose({ title, image, options }) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.className = 'sheet';
+    d.innerHTML = '<h3></h3><div class="choices"></div>';
+    d.querySelector('h3').textContent = title;
+    if (image) { const img = new Image(); img.src = image; img.alt = title; d.querySelector('h3').after(img); }
+    let result = null;
+    for (const [value, label, cls] of [...options, [null, 'Fechar', 'text']]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn ' + (cls || ''); b.textContent = label; b.dataset.choice = value ?? '';
+      b.onclick = () => { result = value; d.close(); };
+      d.querySelector('.choices').append(b);
+    }
+    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    document.body.append(d);
+    d.showModal();
+  });
+}

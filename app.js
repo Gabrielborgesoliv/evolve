@@ -3,7 +3,7 @@ import * as L from './logica.js';
 import * as D from './dados.js';
 import * as T from './telas.js';
 import { S, today } from './estado.js';
-import { ask } from './janela.js';
+import { ask, choose } from './janela.js';
 import { icon } from './icones.js';
 import * as PWA from './pwa.js';
 import * as R from './lembretes.js';
@@ -12,7 +12,7 @@ import { progress } from './progresso.js';
 import { settings, remindDetail } from './ajustes.js';
 import { welcome } from './boasvindas.js';
 import * as C from './social.js';
-import { chat, messagesHtml } from './chat.js';
+import { chat, messagesHtml, extraHtml, friendsList, fireHtml } from './chat.js';
 
 const $app = document.getElementById('app');
 let busy = false, loading = false, seq = 0, lastToday = today(), rendered = lastToday;
@@ -49,7 +49,7 @@ function render() {
     $app.innerHTML = T.errBox() + (S.form ? T.goalForm() : views[S.page]());
   }
   animate();
-  if (view === 'chat' && C.social.with) toBottom();
+  if (view === 'chat' && C.social.with) { fitComposer(); toBottom(); }
   // As barras do celular acompanham o verde das boas-vindas.
   if (view === 'welcome') document.querySelector('meta[name=theme-color]').content = '#2F5540';
   if (view === 'settings') R.refresh().then(updateReminders, () => {});
@@ -139,7 +139,23 @@ const actions = {
   nav: v => { if (v !== S.page || S.form || S.sub || C.social.with) go(v, today()); else { S.date = today(); S.error = S.notice = ''; }
     if (v === 'chat') syncSocial(true); },
   profile: () => { go('settings', today()); actions.sub('profile'); },
-  talk: v => { history.pushState({ page: 'chat', with: v }, ''); C.social.with = v; C.social.messages = []; S.error = S.notice = ''; pollMessages(); },
+  talk: v => { history.pushState({ page: 'chat', with: v }, ''); openTalk(v); S.error = S.notice = ''; pollMessages(); },
+  msg: v => messageMenu(Number(v)),
+  unsent: async v => {
+    const p = C.social.pending.find(x => x.key === Number(v));
+    if (!p?.failed) return;
+    const what = await choose({ title: p.failed, options: [['retry', 'Tentar de novo', 'pri'], ['drop', 'Descartar', 'danger']] });
+    if (what === 'retry') C.retry(p.key, paint);
+    if (what === 'drop') { C.discard(p.key); paint(); }
+  },
+  stickers: () => { C.social.panel = !C.social.panel; C.social.removing = false; stopEditing(); paint();
+    if (C.social.panel) chatTask(C.loadStickers); },
+  delstickers: () => { C.social.removing = !C.social.removing; paint(); },
+  usesticker: v => {
+    if (C.social.removing) return chatTask(() => C.deleteSticker(v));
+    C.social.panel = false; C.post(C.social.with, { kind: 'sticker', media: v }, sent);
+  },
+  canceledit: () => { stopEditing(); paint(); },
   leave: () => history.back(),
   reload: () => syncSocial(true),
   copyme: () => navigator.clipboard.writeText('@' + C.social.me.username).then(() => { S.notice = '@ copiado.'; render(); }, () => {}),
@@ -149,7 +165,7 @@ const actions = {
     const risky = (v === 'block') || (v === 'remove' && p.status === 'friend');
     if (risky && !await ask({ title: v === 'block' ? 'Bloquear?' : 'Remover amigo?', danger: true, ok: v === 'block' ? 'Bloquear' : 'Remover',
       text: v === 'block' ? `@${p.username} não vai poder te mandar mensagens nem pedidos.` : `Você e @${p.username} não vão poder conversar até serem amigos de novo.` })) return;
-    social(async () => { await C.act(id, v); if (risky) { C.social.with = null; history.replaceState({ page: 'chat' }, ''); } await C.refresh(); });
+    social(async () => { await C.act(id, v); if (risky) { openTalk(null); history.replaceState({ page: 'chat' }, ''); } await C.refresh(); });
   },
   move: v => S.date = L.addDays(S.date, Number(v) * (S.page === 'weekly' ? 7 : 1)),
   today: () => S.date = today(),
@@ -253,6 +269,11 @@ $app.addEventListener('change', e => {
   const t = e.target;
   if (t.name === 'days') document.getElementById('days-hint').textContent = T.daysHint(S.form.scope, new FormData(t.form).getAll('days').map(Number));
   if (t.dataset.c === 'photo' && t.files[0]) { const file = t.files[0]; social(async () => { await C.saveProfile({ p_avatar: await C.shrink(file) }); S.notice = 'Foto atualizada.'; }); }
+  if (t.dataset.c === 'chatimg' && t.files[0]) { const file = t.files[0], to = C.social.with; t.value = '';
+    chatTask(async () => C.post(to, { kind: 'image', data: await C.photo(file) }, sent)); }
+  if (t.dataset.c === 'sticker' && t.files[0]) { const file = t.files[0]; t.value = '';
+    ask({ title: 'Nova figurinha', text: 'Quer escrever algo nela? Pode deixar em branco.', ok: 'Criar', input: { label: 'Texto da figurinha', max: 30 } })
+      .then(text => text !== null && chatTask(async () => C.createSticker(await C.sticker(file, text)))); }
   if (t.dataset.c === 'date' && t.value) { S.date = t.value; render(); }
   // Mostra só os campos do tipo escolhido, sem apagar o que já foi digitado.
   if (t.dataset.c === 'kind') for (const el of t.form.querySelectorAll('[data-k]')) el.hidden = el.dataset.k !== t.value;
@@ -334,10 +355,11 @@ $app.addEventListener('submit', e => {
 // Ações do perfil e de amizade: travam o botão e mostram o erro do banco.
 function social(fn) { return act(async () => { try { await fn(); } catch (e) { throw new Error(C.friendly(e)); } }, async () => {}); }
 const toBottom = () => scrollTo(0, document.documentElement.scrollHeight);
-let syncing = false;
+let syncing = false, again = false;
 // Atualiza amigos e avisos sem apagar o que está sendo digitado.
 async function syncSocial(redraw) {
-  if (!S.user || !S.data || syncing || document.hidden) return;
+  if (syncing) { again = true; return; }
+  if (!S.user || !S.data || document.hidden) return;
   syncing = true;
   const uid = S.user.id;
   try {
@@ -348,35 +370,98 @@ async function syncSocial(redraw) {
     const name = (S.data.prefs.name || '').slice(0, 40);
     if (C.social.me && C.social.me.name !== name) await C.saveProfile({ p_name: name }).catch(() => {});
     if ((!changed && !redraw) || busy || S.welcome || S.form) return;
-    const list = document.getElementById('people');
-    if (list && !C.social.error) { if (!list.querySelector('details[open]')) list.innerHTML = (await import('./chat.js')).friendsList(); }
+    const list = document.getElementById('people'), flame = document.getElementById('talk-fire');
+    if (flame) flame.innerHTML = fireHtml();
+    if (list && !C.social.error) { if (!list.querySelector('details[open]')) list.innerHTML = friendsList(); }
     else if (!C.social.with && ['home', 'chat', 'settings'].includes(S.page) && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,textarea,select')) render();
     // Removido ou bloqueado enquanto a conversa estava aberta.
-    else if (C.social.with && !C.social.people.some(p => p.id === C.social.with && p.status === 'friend')) { C.social.with = null; history.replaceState({ page: 'chat' }, ''); render(); }
-  } finally { syncing = false; }
+    else if (C.social.with && !C.social.people.some(p => p.id === C.social.with && p.status === 'friend')) { openTalk(null); history.replaceState({ page: 'chat' }, ''); render(); }
+    C.listen(() => { pollMessages(); syncSocial(); });
+  } finally { syncing = false; if (again) { again = false; setTimeout(syncSocial, 300); } }
 }
+function openTalk(id) {
+  if (C.social.with !== id) Object.assign(C.social, { messages: [], panel: false, removing: false, editing: null });
+  C.social.with = id;
+}
+// A caixa de mensagem fica presa embaixo; a lista reserva o espaço dela.
+function fitComposer() {
+  const list = document.getElementById('msgs'), box = $app.querySelector('.composer');
+  if (list && box) list.style.paddingBottom = box.offsetHeight + 12 + 'px';
+}
+const atEnd = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
+// Atualiza só a conversa, sem apagar o que está sendo digitado.
+function paint() {
+  const list = document.getElementById('msgs'), extra = document.getElementById('extra');
+  if (!list || !extra) return;
+  const end = atEnd();
+  const html = messagesHtml();
+  if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
+  const top = extra.querySelector('.sticker-grid')?.scrollTop;
+  extra.innerHTML = extraHtml();
+  if (top) extra.querySelector('.sticker-grid').scrollTop = top;
+  fitComposer();
+  if (end) toBottom();
+}
+const sent = () => { paint(); toBottom(); };
+function chatError(e) {
+  S.error = e.message && !/Failed to fetch/.test(e.message) ? C.friendly(e) : D.friendly(e);
+  $app.querySelector('.err')?.remove(); $app.insertAdjacentHTML('afterbegin', T.errBox()); S.error = '';
+  scrollTo(0, 0);
+}
+const chatTask = async fn => { try { $app.querySelector('.err')?.remove(); await fn(); paint(); } catch (e) { chatError(e); } };
+let polling = false, pollAgain = false;
 async function pollMessages() {
   const id = C.social.with;
   if (!id || S.page !== 'chat' || document.hidden || !S.user) return;
+  if (polling) { pollAgain = true; return; }
+  polling = true;
   try {
-    if (!await C.loadMessages(id)) return;
-    const list = document.getElementById('msgs');
-    if (!list) return;
-    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
-    list.innerHTML = messagesHtml();
-    if (atEnd) toBottom();
-  } catch (e) { const m = C.friendly(e); if (/precisam ser amigos/.test(m)) syncSocial(true); }
+    const changed = await C.loadMessages(id);
+    if (changed) paint();
+    if (await C.loadMedia(C.social.messages.map(m => m.media))) paint();
+  } catch (e) { if (/precisam ser amigos/.test(C.friendly(e))) syncSocial(true); }
+  finally { polling = false; if (pollAgain) { pollAgain = false; pollMessages(); } }
 }
-async function sendMessage(form) {
-  const field = form.elements.body, text = field.value.trim(), id = C.social.with;
-  if (!text || form.dataset.sending) return;
-  form.dataset.sending = '1'; field.value = ''; field.style.height = '';
-  try { await C.send(id, text); await pollMessages(); toBottom(); }
-  catch (e) { field.value = text; S.error = C.friendly(e); $app.querySelector('.err')?.remove(); $app.insertAdjacentHTML('afterbegin', T.errBox()); S.error = ''; }
-  finally { delete form.dataset.sending; field.focus(); }
+async function messageMenu(id) {
+  const m = C.social.messages.find(x => x.id === id);
+  if (!m || m.deleted) return;
+  const options = [];
+  if (m.kind === 'text') options.push(['copy', 'Copiar']);
+  if (m.mine && m.kind === 'text') options.push(['edit', 'Editar']);
+  if (m.kind === 'sticker' && !C.social.stickers.includes(m.media)) options.push(['save', 'Salvar figurinha']);
+  if (m.mine) options.push(['delete', 'Apagar para os dois', 'danger']);
+  if (!options.length && m.kind !== 'image') return;
+  const what = await choose({ title: m.kind === 'image' ? 'Foto' : m.kind === 'sticker' ? 'Figurinha' : 'Mensagem', image: C.mediaOf(m.media), options });
+  if (what === 'copy') navigator.clipboard.writeText(m.body).catch(() => {});
+  if (what === 'save') chatTask(() => C.saveSticker(m.media));
+  if (what === 'delete') chatTask(async () => { await C.deleteMessage(id); if (C.social.editing === id) stopEditing(); await C.loadMessages(C.social.with); });
+  if (what === 'edit') {
+    C.social.editing = id; C.social.panel = false; paint();
+    const field = $app.querySelector('.composer textarea'); if (field) { field.value = m.body; field.focus(); field.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
 }
-$app.addEventListener('input', e => { if (e.target.name === 'body') { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; } });
-setInterval(pollMessages, 3000);
+function stopEditing() {
+  if (!C.social.editing) return;
+  C.social.editing = null;
+  const field = $app.querySelector('.composer textarea'); if (field) { field.value = ''; field.style.height = ''; }
+}
+function sendMessage(form) {
+  const field = form.elements.body, text = field.value.trim(), id = C.social.with, editing = C.social.editing;
+  if (!text) return;
+  field.value = ''; field.style.height = ''; C.social.panel = false; field.focus();
+  if (!editing) return C.post(id, { body: text }, sent);
+  C.social.editing = null; paint();
+  chatTask(async () => {
+    try { await C.editMessage(editing, text); await C.loadMessages(id); }
+    catch (e) { C.social.editing = editing; field.value = text; throw e; }
+  });
+}
+// Tocar nos botões da caixa não fecha o teclado.
+$app.addEventListener('pointerdown', e => { if (e.target.closest('.composer .pri')) e.preventDefault(); });
+// Imagem que terminou de carregar muda a altura da conversa.
+$app.addEventListener('load', e => { if (e.target.closest?.('#msgs') && innerHeight + scrollY >= document.documentElement.scrollHeight - e.target.height - 200) toBottom(); }, true);
+$app.addEventListener('input', e => { if (e.target.name === 'body') { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; fitComposer(); } });
+setInterval(pollMessages, 2500);
 setInterval(() => syncSocial(), 12000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSocial(); pollMessages(); } });
 
@@ -388,7 +473,7 @@ function refresh() {
   const before = JSON.stringify(S.data);
   load().then(() => { if (!S.form && !busy && (JSON.stringify(S.data) !== before || today() !== rendered)) render(); }).catch(() => {});
 }
-addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; S.signup = e.state?.auth === 'up'; S.error = ''; C.social.with = e.state?.with || null; if (!S.user || S.data) render(); });
+addEventListener('popstate', e => { document.querySelector('dialog[open]')?.close(); S.form = null; S.page = e.state?.page || 'home'; S.sub = e.state?.sub || null; S.signup = e.state?.auth === 'up'; S.error = ''; openTalk(e.state?.with || null); if (!S.user || S.data) render(); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60000);
 // Vira o dia com o app aberto.

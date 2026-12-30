@@ -1,5 +1,7 @@
 // Ícones Lucide (lucide.dev, licença ISC), embutidos para não baixar uma biblioteca inteira.
 const P = {
+  image: '<rect x="3" y="3" width="18" height="18" rx="3" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />',
+  sticker: '<path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V8.5z" /> <path d="M15 3v4a2 2 0 0 0 2 2h4" /> <path d="M8 14s1.5 2 4 2 4-2 4-2" /> <path d="M9 9h.01" />',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z" />',
   send: '<path d="M14.54 21.69a.5.5 0 0 0 .94-.02l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.02.94l7.93 3.18a2 2 0 0 1 1.11 1.11z" /> <path d="m21.85 2.15-10.94 10.94" />',
   up: '<path d="M16 7h6v6" /> <path d="m22 7-8.5 8.5-5-5L2 17" />',

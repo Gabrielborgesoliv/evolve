@@ -5,7 +5,7 @@ import { state as reminders } from './lembretes.js';
 import { esc, remindersBlock, installBlock, myAvatar } from './telas.js';
 import { social, avatarOf, isAlias } from './social.js';
 
-export const VERSION = '12';
+export const VERSION = '13';
 const TITLES = { profile: 'Perfil e conta', look: 'Aparência', start: 'Início e boas-vindas', goals: 'Objetivos', reminders: 'Lembretes', app: 'Aplicativo', about: 'Sobre' };
 
 const link = (id, ic, title, detail) => `<button class="set-row" data-a="sub" data-v="${id}"><span class="set-ic">${icon(ic)}</span><span class="set-text"><b>${title}</b><small ${id === 'reminders' ? 'id="remind-sub"' : ''}>${detail}</small></span>${icon('right')}</button>`;
